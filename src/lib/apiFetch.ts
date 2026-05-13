@@ -1,0 +1,239 @@
+export type FetchOptions = {
+  /**
+   * HTTP method. PATCH is included to support admin endpoints
+   * exposed by Zhmdff.Auth (e.g. /admin/users/{id}/roles).
+   */
+  method?: "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
+  body?: unknown;
+  token?: string | null;
+  onTokenRefresh?: (token: string) => void;
+  onAuthFail?: () => void;
+  apiUrl?: string;
+  authUrl?: string;
+  /**
+   * Extra headers to merge into the request. Authorization and
+   * Content-Type headers set by this helper take precedence.
+   */
+  headers?: Record<string, string>;
+  /**
+   * When true, disables the automatic refresh-on-401 behavior.
+   * Useful for auth endpoints themselves (/auth/login, /auth/refresh, /auth/logout).
+   */
+  disableAutoRefresh?: boolean;
+  /**
+   * If true (default), returns res.json(). 
+   * If false, returns the raw Response object (useful for blobs/files).
+   */
+  handleJsonResponse?: boolean;
+  /** @internal */
+  _retryCount?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+};
+
+const DEFAULT_TIMEOUT_MS = 15000;
+
+export async function apiFetch<T = unknown>(endpoint: string, options: FetchOptions = {}): Promise<T> {
+  const { 
+    method = "GET", 
+    body, 
+    token, 
+    onTokenRefresh, 
+    onAuthFail,
+    apiUrl = "/api",
+    authUrl = "/auth",
+    headers: extraHeaders,
+    disableAutoRefresh = false,
+    handleJsonResponse = true,
+    _retryCount = 0,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    signal,
+  } = options;
+
+  const isFormData = body instanceof FormData || (body && body.constructor && body.constructor.name === "FormData");
+
+  const headers: Record<string, string> = {
+    ...(!isFormData ? { "Content-Type": "application/json" } : {}),
+    ...(extraHeaders || {}),
+  };
+
+  // CSRF Protection
+  if (typeof document !== "undefined") {
+    const xsrfToken = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith("XSRF-TOKEN="))
+      ?.split("=")[1];
+
+    if (xsrfToken) {
+      headers["X-CSRF-TOKEN"] = decodeURIComponent(xsrfToken);
+    }
+  }
+
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  const config: RequestInit = {
+    method,
+    headers,
+    credentials: "include",
+  };
+
+  if (body && method !== "GET") {
+    if (isFormData) {
+      config.body = body as BodyInit;
+    } else {
+      config.body = typeof body === "string" ? body : JSON.stringify(body);
+    }
+  }
+
+  const res = await fetchWithTimeout(`${apiUrl}${endpoint}`, config, timeoutMs, signal);
+
+  if (!disableAutoRefresh && res.status === 401 && token && onTokenRefresh) {
+    if (_retryCount >= 1) {
+      onAuthFail?.();
+      throw new Error("Session expired (retry limit reached)");
+    }
+    // Pass the original headers to handleTokenRefresh so it can update them for the retry
+    return handleTokenRefresh<T>(endpoint, { ...options, _retryCount: _retryCount + 1 }, config, headers);
+  }
+
+  if (!res.ok) {
+    throw await parseApiError(res);
+  }
+
+  if (!handleJsonResponse) {
+    return res as unknown as T;
+  }
+
+  return res.json() as Promise<T>;
+}
+
+/**
+ * Parses an error response from the API, handling standard formats and validation problems.
+ */
+async function parseApiError(res: Response): Promise<Error> {
+  if (res.status >= 500) {
+    return new Error("An unexpected error occurred. Please try again.");
+  }
+
+  const errorText = await res.text();
+  let errorMessage = "An error occurred";
+  
+  try {
+    const errorJson = JSON.parse(errorText);
+    
+    // Handle standard ASP.NET ValidationProblem (errors: { field: [ "err1" ] })
+    if (errorJson.Errors && typeof errorJson.Errors === 'object') {
+      const errorEntries = Object.entries(errorJson.Errors);
+      if (errorEntries.length > 0) {
+        errorMessage = errorEntries
+          .map(([field, msgs]) => `${field}: ${(msgs as string[]).join(", ")}`)
+          .join("; ");
+      }
+    } else {
+      errorMessage = errorJson.ErrorMessage || errorJson.Message || errorJson.Error || errorMessage;
+    }
+  } catch {
+    errorMessage = errorText || errorMessage;
+  }
+  
+  return new Error(errorMessage);
+}
+
+/**
+ * Global promise-based lock for token refresh operations.
+ * This ensures that multiple simultaneous 401 responses or mount-time checks
+ * only trigger a single refresh request to the backend.
+ */
+const refreshLocks = new Map<string, Promise<AuthResult | null>>();
+
+import { AuthResult } from "../types";
+
+/**
+ * Shared refresh logic used by both AuthContext (on mount) and apiFetch (on 401).
+ * Ensures only one request is in-flight.
+ */
+export async function refreshSession(authUrl: string, endpoint: string = "/refresh"): Promise<AuthResult | null> {
+  const lockKey = authUrl.trim().toLowerCase();
+  const existing = refreshLocks.get(lockKey);
+  if (existing) return existing;
+
+  const refreshPromise = (async () => {
+    try {
+      const refreshRes = await fetchWithTimeout(`${authUrl}${endpoint}`, {
+        method: "POST",
+        credentials: "include",
+      }, DEFAULT_TIMEOUT_MS);
+
+      if (refreshRes.ok) {
+        return await refreshRes.json();
+      }
+      return null;
+    } catch (err) {
+      console.error("Token refresh request failed:", err);
+      return null;
+    } finally {
+      refreshLocks.delete(lockKey);
+    }
+  })();
+
+  refreshLocks.set(lockKey, refreshPromise);
+  return refreshPromise;
+}
+
+async function handleTokenRefresh<T>(
+  endpoint: string,
+  options: FetchOptions,
+  config: RequestInit,
+  headers: Record<string, string>
+) {
+  const { onTokenRefresh, onAuthFail, authUrl = "/auth", apiUrl = "/api", timeoutMs = DEFAULT_TIMEOUT_MS, signal } = options;
+
+  try {
+    // 1. Wait for the shared refresh lock
+    const result = await refreshSession(authUrl);
+    const nextToken = result?.AccessToken;
+
+    // 2. If refresh succeeded, retry the original request
+    if (nextToken) {
+      if (onTokenRefresh) onTokenRefresh(nextToken);
+      
+      headers["Authorization"] = `Bearer ${nextToken}`;
+      const retryRes = await fetchWithTimeout(`${apiUrl}${endpoint}`, {
+        ...config,
+        headers,
+      }, timeoutMs, signal);
+
+      if (!retryRes.ok) {
+        throw new Error(await retryRes.text());
+      }
+      
+      return options.handleJsonResponse !== false ? (retryRes.json() as Promise<T>) : (retryRes as T);
+    } else {
+      // 3. If refresh failed, trigger auth failure
+      onAuthFail?.();
+      throw new Error("Session expired");
+    }
+  } catch (err) {
+    onAuthFail?.();
+    throw err;
+  }
+}
+
+function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const abortListener = () => controller.abort();
+  signal?.addEventListener("abort", abortListener);
+
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abortListener);
+  });
+}

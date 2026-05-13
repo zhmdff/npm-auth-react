@@ -1,0 +1,349 @@
+"use client";
+
+import React, { createContext, useContext, useState, useEffect, useRef, PropsWithChildren } from "react";
+import { User, AuthContextType, AuthResult, LoginRequest, RegisterRequest, ChangePasswordRequest, ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyRequest, TwoFactorSetupResult, AuthFetchOptions, UpdateProfileRequest } from "../types";
+import { apiFetch, refreshSession } from "../lib/apiFetch";
+import { decodeJwtRoles, extractUserRoles, sanitizeReturnUrl } from "../lib/utils";
+
+export const AuthContext = createContext<AuthContextType<any>>({
+  AccessToken: null,
+  setAccessToken: () => {},
+  User: null,
+  setUser: () => {},
+  IsLoading: true,
+  checkAuth: async () => false,
+  logout: async () => {},
+  login: async () => ({ Success: false, ErrorMessage: "AuthContext.login not implemented" }),
+  register: async () => ({ Success: false, ErrorMessage: "AuthContext.register not implemented" }),
+  emergencyLogin: async () => ({ Success: false, ErrorMessage: "AuthContext.emergencyLogin not implemented" }),
+  changePassword: async () => ({ Success: false, ErrorMessage: "AuthContext.changePassword not implemented" }),
+  fetch: async <T = unknown>() => { throw new Error("AuthContext.fetch not implemented"); },
+  loginWithGoogle: () => { throw new Error("AuthContext.loginWithGoogle not implemented"); },
+  loginWithGitHub: () => { throw new Error("AuthContext.loginWithGitHub not implemented"); },
+  loginWithFacebook: () => { throw new Error("AuthContext.loginWithFacebook not implemented"); },
+  loginWithApple: () => { throw new Error("AuthContext.loginWithApple not implemented"); },
+  forgotPassword: async () => ({ Success: false, ErrorMessage: "AuthContext.forgotPassword not implemented" }),
+  resetPassword: async () => ({ Success: false, ErrorMessage: "AuthContext.resetPassword not implemented" }),
+  loginPath: "/login",
+  setupMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.setupMfa not implemented" }),
+  verifyMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.verifyMfa not implemented" }),
+  updateProfile: async () => ({ Success: false, ErrorMessage: "AuthContext.updateProfile not implemented" }),
+});
+
+import { AuthConfig } from "../types";
+
+export interface AuthProviderProps extends PropsWithChildren, AuthConfig {}
+
+export const AuthProvider = <TUser extends User = User>({ 
+  children, 
+  authUrl, 
+  apiUrl, 
+  loginPath = "/login", 
+  onLogout,
+  endpoints 
+}: AuthProviderProps) => {
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [user, setUser] = useState<TUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const initialCheckRef = useRef(false);
+
+  // Initial check on mount
+  useEffect(() => {
+    if (initialCheckRef.current) return;
+    initialCheckRef.current = true;
+
+    const init = async () => {
+      await checkAuth();
+      setIsLoading(false);
+    };
+    init();
+  }, []);
+
+  const handleSetToken = (token: string | null, userData: TUser | null) => {
+    const wasLoggedIn = !!accessToken;
+    const isLoggingOut = wasLoggedIn && !token;
+
+    setAccessToken(token);
+    setUser(userData);
+
+    if (isLoggingOut && onLogout) {
+      onLogout();
+    }
+  };
+
+  const customFetch = async <T = unknown>(endpoint: string, options: AuthFetchOptions = {}): Promise<T> => {
+    return apiFetch(endpoint, {
+      ...options,
+      token: accessToken,
+      apiUrl: apiUrl || "",
+      authUrl,
+      onTokenRefresh: (newToken) => {
+        handleSetToken(newToken, user);
+      },
+      onAuthFail: () => {
+        handleSetToken(null, null); // Logout
+      }
+    });
+  };
+
+  const checkAuth = async (): Promise<boolean> => {
+    try {
+      // Use the consolidated refresh lock from apiFetch.ts
+      const data = await refreshSession(authUrl, endpoints?.refresh);
+
+      if (data && data.Success && data.AccessToken && data.User) {
+        // Decode roles from token (Source of Truth)
+        const tokenRoles = decodeJwtRoles(data.AccessToken);
+        
+        // Merge with data.Roles and data.User.Roles
+        const dataRoles = data.Roles ?? extractUserRoles(data.User);
+        
+        // Final unique roles
+        const allRoles = Array.from(new Set([...tokenRoles, ...dataRoles]));
+        
+        const enrichedUser = { 
+          ...data.User,
+          Roles: allRoles,
+        } as TUser;
+
+        handleSetToken(data.AccessToken, enrichedUser);
+        return true;
+      }
+      
+      handleSetToken(null, null);
+      return false;
+    } catch {
+      handleSetToken(null, null);
+      return false;
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await apiFetch<void>(endpoints?.logout || "/logout", {
+        method: "POST",
+        authUrl,
+        apiUrl: authUrl,
+        token: accessToken,
+        disableAutoRefresh: true,
+      });
+    } catch (err) {
+      console.error("Logout failed:", err);
+    } finally {
+      handleSetToken(null, null);
+    }
+  };
+
+  const login = async (request: LoginRequest): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>(endpoints?.login || "/login", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+      if (data.Success && data.AccessToken && data.User) {
+        handleSetToken(data.AccessToken, data.User);
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Login failed";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const register = async (request: RegisterRequest): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>(endpoints?.register || "/register", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+      if (data.Success && data.AccessToken && data.User) {
+        handleSetToken(data.AccessToken, data.User);
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Registration failed";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const emergencyLogin = async (emergencyKey: string): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<any>("/", {
+        method: "GET",
+        headers: { "X-Auth-Emergency": emergencyKey },
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+      
+      if (data.AccessToken) {
+        const result: AuthResult<TUser> = {
+          Success: true,
+          AccessToken: data.AccessToken,
+          User: { Id: "00000000-0000-0000-0000-000000000000", Roles: ["SuperAdmin"] } as any
+        };
+        handleSetToken(data.AccessToken, result.User!);
+        return result;
+      }
+      return { Success: false, ErrorMessage: data.Error || "Emergency login failed" };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Emergency login failed";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const changePassword = async (request: ChangePasswordRequest): Promise<AuthResult<TUser>> => {
+    try {
+      return await apiFetch<AuthResult<TUser>>(endpoints?.changePassword || "/change-password", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        token: accessToken,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to change password";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const loginWithGoogle = (returnUrl?: string) => {
+    const sanitized = sanitizeReturnUrl(returnUrl);
+    const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
+    window.location.href = `${baseUrl}/google?returnUrl=${encodeURIComponent(sanitized)}`;
+  };
+
+  const loginWithGitHub = (returnUrl?: string) => {
+    const sanitized = sanitizeReturnUrl(returnUrl);
+    const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
+    window.location.href = `${baseUrl}/github?returnUrl=${encodeURIComponent(sanitized)}`;
+  };
+
+  const loginWithFacebook = (returnUrl?: string) => {
+    const sanitized = sanitizeReturnUrl(returnUrl);
+    const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
+    window.location.href = `${baseUrl}/facebook?returnUrl=${encodeURIComponent(sanitized)}`;
+  };
+
+  const loginWithApple = (returnUrl?: string) => {
+    const sanitized = sanitizeReturnUrl(returnUrl);
+    const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
+    window.location.href = `${baseUrl}/apple?returnUrl=${encodeURIComponent(sanitized)}`;
+  };
+
+  const forgotPassword = async (request: ForgotPasswordRequest): Promise<AuthResult<TUser>> => {
+    try {
+      return await apiFetch<AuthResult<TUser>>(endpoints?.forgotPassword || "/forgot-password", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to initiate password reset";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const resetPassword = async (request: ResetPasswordRequest): Promise<AuthResult<TUser>> => {
+    try {
+      return await apiFetch<AuthResult<TUser>>(endpoints?.resetPassword || "/reset-password", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to reset password";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const setupMfa = async (): Promise<TwoFactorSetupResult> => {
+    return customFetch<TwoFactorSetupResult>(endpoints?.setupMfa || "/mfa/setup", { method: "POST" });
+  };
+
+  const updateProfile = async (request: UpdateProfileRequest): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>(endpoints?.profile || "/profile", {
+        method: "PUT",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        token: accessToken,
+        onTokenRefresh: (newToken) => {
+          handleSetToken(newToken, user);
+        },
+      });
+      if (data.Success && data.User) {
+        handleSetToken(accessToken, data.User);
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to update profile";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const verifyMfa = async (request: MfaVerifyRequest): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>(endpoints?.verifyMfa || "/mfa/verify", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+      if (data.Success && data.AccessToken && data.User) {
+        handleSetToken(data.AccessToken, data.User);
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to verify MFA";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  return (
+    <AuthContext.Provider 
+      value={{ 
+        AccessToken: accessToken, 
+        setAccessToken: (token: string | null) => {
+          handleSetToken(token, token ? user : null);
+        }, 
+        User: user, 
+        setUser: (u: any) => setUser(u), 
+        IsLoading: isLoading,
+        checkAuth, 
+        logout,
+        login,
+        register,
+        emergencyLogin,
+        changePassword,
+        fetch: customFetch,
+        loginWithGoogle,
+        loginWithGitHub,
+        loginWithFacebook,
+        loginWithApple,
+        forgotPassword,
+        resetPassword,
+        setupMfa,
+        verifyMfa,
+        updateProfile,
+        loginPath
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = <TUser extends User = User>() => useContext(AuthContext) as AuthContextType<TUser>;

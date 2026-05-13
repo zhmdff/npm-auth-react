@@ -1,0 +1,202 @@
+export interface User {
+  Id: string;
+  Roles?: string[];
+  Email?: string;
+  UserName?: string;
+  FullName?: string;
+  ProfilePhotoUrl?: string;
+  PhoneNumber?: string;
+  IsActive?: boolean;
+  IsDeleted?: boolean;
+  CreatedAt?: string;
+  LastLoginAt?: string;
+  EmailConfirmed?: boolean;
+  PhoneNumberConfirmed?: boolean;
+  TwoFactorEnabled?: boolean;
+  LockoutEnd?: string;
+  SocialProvider?: string;
+  SocialProviderId?: string;
+}
+
+export interface AuthResult<TUser = User> {
+  Success: boolean;
+  RequiresTwoFactor?: boolean;
+  AccessToken?: string;
+  RefreshToken?: string;
+  ErrorMessage?: string;
+  Errors?: Record<string, string[]>;
+  User?: TUser;
+  Roles?: string[];
+  Permissions?: string[];
+}
+
+export interface ApiErrorPayload {
+  Code?: string;
+  Message: string;
+  Status?: number;
+}
+
+export type AuthFetchOptions = {
+  method?: "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
+  body?: unknown;
+  headers?: Record<string, string>;
+  disableAutoRefresh?: boolean;
+  handleJsonResponse?: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+};
+
+export interface TwoFactorSetupResult {
+  Success: boolean;
+  SharedKey?: string;
+  QrCodeUri?: string;
+  ErrorMessage?: string;
+}
+
+export type AuthContextType<TUser = User> = {
+  AccessToken: string | null;
+  setAccessToken: (token: string | null) => void;
+  User: TUser | null;
+  setUser: (user: TUser | null) => void;
+  IsLoading: boolean;
+  checkAuth: () => Promise<boolean>;
+  logout: () => Promise<void>;
+  login: (request: LoginRequest) => Promise<AuthResult<TUser>>;
+  register: (request: RegisterRequest) => Promise<AuthResult<TUser>>;
+  emergencyLogin: (emergencyKey: string) => Promise<AuthResult<TUser>>;
+  changePassword: (request: ChangePasswordRequest) => Promise<AuthResult<TUser>>;
+  fetch: <T = unknown>(endpoint: string, options?: AuthFetchOptions) => Promise<T>;
+  loginWithGoogle: (returnUrl?: string) => void;
+  loginWithGitHub: (returnUrl?: string) => void;
+  loginWithFacebook: (returnUrl?: string) => void;
+  loginWithApple: (returnUrl?: string) => void;
+  forgotPassword: (request: ForgotPasswordRequest) => Promise<AuthResult<TUser>>;
+  resetPassword: (request: ResetPasswordRequest) => Promise<AuthResult<TUser>>;
+  setupMfa: () => Promise<TwoFactorSetupResult>;
+  verifyMfa: (request: MfaVerifyRequest) => Promise<AuthResult<TUser>>;
+  updateProfile: (request: UpdateProfileRequest) => Promise<AuthResult<TUser>>;
+  loginPath?: string;
+  onLogout?: () => void;
+};
+
+export interface SetUserStatusRequest {
+  IsActive: boolean;
+}
+
+export interface UserRolesRequest {
+  RoleId: string;
+  Action: "Assign" | "Remove";
+}
+
+export interface CreateRoleRequest {
+  Name: string;
+  Description?: string;
+}
+
+export interface CreatePermissionRequest {
+  Name: string;
+  Description?: string;
+}
+
+export interface PagedResult<T> {
+  Items: T[];
+  TotalCount: number;
+  Page: number;
+  PageSize: number;
+}
+
+
+export interface AuditLog {
+  Id: string;
+  UserId?: string;
+  ActionType: string;
+  EntityName?: string;
+  EntityId?: string;
+  IPAddress?: string;
+  UserAgent?: string;
+  IsSuccess: boolean;
+  FailureReason?: string;
+  Timestamp: string;
+}
+
+export interface Role {
+  Id: string;
+  Name: string;
+  Description?: string;
+  IsSystem: boolean;
+  CreatedAt: string;
+}
+
+export interface Permission {
+  Id: string;
+  Name: string;
+  Description?: string;
+  Resource?: string;
+  Action?: string;
+  CreatedAt: string;
+}
+
+export interface LoginRequest {
+  Identifier: string;
+  Password: string;
+}
+
+export interface RegisterRequest {
+  Identifier: string;
+  Password: string;
+  FullName?: string;
+  Email?: string;
+  PhoneNumber?: string;
+  UserName?: string;
+  ProfilePhotoUrl?: string;
+}
+
+export interface UpdateProfileRequest {
+  FullName?: string;
+  ProfilePhotoUrl?: string;
+  PhoneNumber?: string;
+}
+
+export interface ChangePasswordRequest {
+  CurrentPassword: string;
+  NewPassword: string;
+}
+
+export interface ForgotPasswordRequest {
+  Identifier: string;
+}
+
+export interface ResetPasswordRequest {
+  Identifier: string;
+  Otp: string;
+  NewPassword: string;
+}
+
+export interface MfaVerifyRequest {
+  UserId: string;
+  Code: string;
+}
+
+export interface AuthConfig {
+  authUrl: string;
+  apiUrl?: string;
+  loginPath?: string;
+  storageKey?: string;
+  onLogout?: () => void;
+  /**
+   * Optional overrides for authentication endpoints.
+   * Defaults to standard Zhmdff.Auth paths if not provided.
+   */
+  endpoints?: {
+    login?: string;
+    register?: string;
+    logout?: string;
+    refresh?: string;
+    forgotPassword?: string;
+    resetPassword?: string;
+    verifyMfa?: string;
+    setupMfa?: string;
+    profile?: string;
+    changePassword?: string;
+  };
+}
