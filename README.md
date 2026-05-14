@@ -1,58 +1,109 @@
-# `@zhmdff/auth-react` — React/Next.js Authentication Client
+# ⚛️ @zhmdff/auth-react — Master Documentation
 
-This package is the official React/Next.js client for the `Zhmdff.Auth` NuGet backend. It provides an `AuthProvider` context and `useAuth` hook to manage user sessions with high security (in-memory token storage + automatic refresh).
+**Version:** `3.4.0` | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
 
----
-
-## 🏗 Core Concepts
-
-- **In-Memory Storage**: The Access Token is stored **only in React state** (never localStorage/sessionStorage) to maximize protection against XSS.
-- **Backend Alignment**: Works out-of-the-box with `Zhmdff.Auth` endpoints (`/auth/login`, `/auth/refresh`, `/auth/logout`, etc.).
-- **Automatic Token Refresh**: The package handles transparent token rotation using HttpOnly cookies (provided by the backend).
-- **Concurrent Refresh Protection**: Global locking mechanism ensures only one refresh call is made even if multiple requests fail with `401` simultaneously.
+The official React/Next.js client library for the `Zhmdff.Auth` ecosystem. Provides seamless state management, automatic token rotation, and ready-to-use UI components.
 
 ---
 
-## 📦 Installation
+## 🏗 Architecture & Data Flow
 
-```bash
-npm install @zhmdff/auth-react
+### Component Map
+| Category | Item | Responsibility |
+|:---|:---|:---|
+| **Context** | `AuthProvider` | Central state for `AccessToken`, `User`, and `IsLoading`. |
+| **Hooks** | `useAuth` | Primary hook for authentication, MFA, and authenticated fetching. |
+| **Hooks** | `useAdmin` | Specialized hook for administrative operations and audit logs. |
+| **UI** | `AuthGuard` | HOC/Component for protecting routes based on roles/permissions. |
+| **Social** | `GoogleLoginButton` | Pre-styled interactive buttons for social providers. |
+
+### Auth Cycle
+1. **Init**: `AuthProvider` checks for an existing session via `/auth/refresh`.
+2. **State**: User and Token are stored in memory; Refresh Token is stored in HttpOnly cookies (recommended).
+3. **Fetch**: The `fetch` method from `useAuth` automatically injects the `Authorization` header and handles `401` errors by attempting a transparent token refresh.
+4. **Sync**: User state is automatically updated across the app whenever a token is refreshed or profile updated.
+
+---
+
+## 🌐 Global Rules & Conventions
+
+| Category | Rule | Implementation |
+|:---|:---|:---|
+| **Data Format** | PascalCase | Matches .NET DTOs for 1:1 mapping (e.g., `User.FullName`). |
+| **SSR Safety** | Client-Only | All hooks and providers marked with `"use client"`. |
+| **Token Storage** | Memory + Cookies | JWT in memory for security; Refresh Token in Cookies to prevent XSS. |
+| **Naming** | Standard Hooks | Follows `use[Feature]` naming convention. |
+| **Error Handling** | Throws Exceptions | Utility functions throw on non-2xx; hooks return `{ Success: false }`. |
+
+---
+
+## ⚙️ Configuration Reference
+
+The `AuthProvider` accepts an `AuthConfig` object:
+
+| Prop | Type | Default | Description |
+|:---|:---|:---|:---|
+| `authUrl` | `string` | **Required** | Base URL for authentication endpoints (e.g., `.../auth`). |
+| `apiUrl` | `string` | Optional | Base URL for your application API. |
+| `loginPath` | `string` | `"/login"` | Redirect path for unauthorized access. |
+| `onLogout` | `function` | Optional | Callback triggered after logout. |
+| `endpoints` | `object` | Optional | Override default paths for login, register, etc. |
+
+---
+
+## 📡 Complete Hook Registry
+
+### `useAuth<TUser>()`
+| Method | Summary |
+|:---|:---|
+| `login(request)` | Standard login. Returns `RequiresTwoFactor` if MFA enabled. |
+| `register(request)` | Registers a new user. |
+| `logout()` | Revokes session and clears local state. |
+| `checkAuth()` | Manually trigger a session verification/refresh. |
+| `fetch<T>(url, opt)` | Authenticated fetch with auto-refresh and interceptors. |
+| `setupMfa()` | Initiates TOTP setup (returns QR code URI). |
+| `verifyMfa(request)` | Verifies a 2FA code to complete login/setup. |
+| `updateProfile(request)`| Updates current user's metadata. |
+| `loginWith[Provider]()` | Redirects to Social OAuth flow. |
+
+### `useAdmin()`
+| Method | Summary |
+|:---|:---|
+| `getUsers(page, size)` | List users with search and pagination. |
+| `setUserStatus(id, active)`| Activate or deactivate a user account. |
+| `updateUserRoles(id, rId)` | Assign or remove roles from a user. |
+| `getAuditLogs(filters)` | Retrieve advanced audit trail records. |
+| `createRole/Permission` | Administrative schema management. |
+
+---
+
+## 🧩 Component Registry
+
+### `AuthGuard`
+Protects children based on authentication status or specific authorization rules.
+```tsx
+<AuthGuard roles={["Admin"]} permission="CanDeleteUsers">
+  <DeleteUserButton />
+</AuthGuard>
 ```
 
-### Peer Dependencies
-Ensure you have the following installed:
-- `react >= 18`
-- `react-dom >= 18`
-- `next >= 13` (if using Next.js App Router)
-- `framer-motion >= 10` (used for UI components like `GoogleLoginButton`)
+### Social Buttons
+Ready-to-use buttons that handle the redirect logic.
+- `GoogleLoginButton`
+- `GitHubLoginButton`
+- `FacebookLoginButton`
+- `AppleLoginButton`
 
 ---
 
-## ⚙️ Setup: `<AuthProvider>`
-
-The `AuthProvider` must wrap your component tree.
-
-### Next.js (App Router)
-Create a client-side provider wrapper.
-
-**`app/providers.tsx`**
+## 🚀 Quick Start
 ```tsx
-"use client";
 import { AuthProvider } from "@zhmdff/auth-react";
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function App() {
   return (
-    <AuthProvider
-      authUrl={process.env.NEXT_PUBLIC_AUTH_URL!} // e.g., http://localhost:5000/auth
-      apiUrl={process.env.NEXT_PUBLIC_API_URL!}   // e.g., http://localhost:5000/api
-      // Optional: Override default endpoints if your backend uses different paths
-      endpoints={{
-        login: "/signin",
-        logout: "/signout",
-        refresh: "/refresh-token"
-      }}
-    >
-      {children}
+    <AuthProvider authUrl="https://api.myapp.com/auth">
+      <MyRoutes />
     </AuthProvider>
   );
 }
@@ -60,132 +111,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
 ---
 
-## 🎣 Hook: `useAuth`
+## 🤖 AI Agent Consumption Protocol
 
-Use the `useAuth` hook in any component to access authentication state and methods.
+### Parsing Instructions
+- **Types**: All types are exported from `@zhmdff/auth-react`.
+- **Interceptors**: Do NOT manually handle token expiration; use the `fetch` method from `useAuth`.
+- **User State**: Use the `User` object from `useAuth` for UI logic; use `AccessToken` only for legacy manual requests.
 
-```tsx
-const { 
-  user, 
-  accessToken, 
-  isLoading, 
-  login,
-  logout, 
-  loginWithGoogle,
-  updateProfile,
-  setupMfa,
-  verifyMfa 
-} = useAuth();
-```
-
-### Example: Manual Login
-```tsx
-const handleLogin = async () => {
-  const result = await login({ identifier: "user@example.com", password: "password123" });
-  if (result.success) console.log("Logged in!");
-};
-```
-
-### Example: Basic User Info
-```tsx
-if (isLoading) return <p>Checking session...</p>;
-if (!user) return <button onClick={() => loginWithGoogle()}>Sign in with Google</button>;
-
-return <p>Welcome, {user.fullName} ({user.roles.join(", ")})</p>;
-```
-
-### Profile Update
-```tsx
-const handleUpdate = async () => {
-  await updateProfile({ fullName: "New Name", profilePhotoUrl: "https://..." });
-};
-```
-
-### MFA Setup & Verification
-```tsx
-const handleMfaSetup = async () => {
-  const { sharedKey, qrCodeUri } = await setupMfa();
-  // Display QR code to user...
-};
-
-const handleMfaVerify = async (code: string) => {
-  const result = await verifyMfa({ userId: user.id, code });
-  if (result.success) alert("2FA Enabled!");
-};
-```
-
----
-
-## 🌐 HTTP Helpers: `apiFetch` & `useAuthorizedFetch`
-
-The package includes a robust fetch wrapper that automatically handles token injection and refresh-on-401.
-
-```ts
-const { fetch } = useAuth();
-
-// Automatically attaches Bearer token and retries on 401
-const data = await fetch("/admin/users", { method: "GET" });
-```
-
-### Advanced Usage: `useAuthorizedFetch`
-If you need to use the fetch helper outside of the main `useAuth` hook context (but still within the provider), you can use `useAuthorizedFetch`.
-
-```ts
-import { useAuthorizedFetch } from "@zhmdff/auth-react";
-
-const request = useAuthorizedFetch();
-const data = await request("/data", apiUrl, authUrl);
-```
-
----
-
-## 🛡 Security & Best Practices
-
-1.  **CORS Configuration**: Your backend **must** allow the frontend origin and enable `AllowCredentials` to support refresh cookies.
-2.  **No Token Persistence**: Do not copy the `accessToken` to `localStorage`. Let `AuthProvider` manage it.
-3.  **Global Logout Hook**: Use the `onLogout` prop in `AuthProvider` to clear sensitive caches (e.g., Apollo, React Query) when a user logs out.
-4.  **SameSite Behavior**: The package handles cookie `SameSite` policies intelligently. By default, it uses `Lax` for development and `None` for production, though this is configurable on the backend (`Auth:Cookie:SameSite`).
-
----
-
-## 📝 Types
-
-- `User`: Detailed user metadata including roles and permissions.
-- `AuthResult`: Response containing `success`, `accessToken`, and optionally `requiresTwoFactor`.
-- `TwoFactorSetupResult`: Returns `sharedKey` and `qrCodeUri` for MFA setup.
-
----
-
-## 📜 Version History (Consolidated)
-
-### v3.4.0 (Current)
-- **PascalCase Enforcement**: All DTOs and API responses now use PascalCase to achieve 100% compatibility with the NuGet backend.
-- **Major Refactor**: Improved architecture by extracting core utilities and centralizing error parsing.
-- **Component Consolidation**: Refactored social login buttons into a single `BaseSocialButton` to eliminate code duplication.
-- **Endpoint Overrides**: Added support for custom API paths in `AuthConfig` via the `endpoints` property.
-- **Better Naming**: Renamed `useApiRaw` to `useAuthorizedFetch` for better clarity.
-- **Improved Sanitization**: Centralized and enhanced return URL sanitization for social logins.
-
-### v3.3.1
-- **Profile Management**: Added `updateProfile` method to `useAuth`.
-- **Manual Login**: Added `login` method to `useAuth` for standard credentials.
-- **Type Safety**: Improved TypeScript interfaces for all request/response payloads.
-
-### v3.2.1
-- **Social Login Fix**: Support for sentinel password hashes to prevent BCrypt verification failures on social accounts.
-- **Error Handling**: Improved 5xx error handling in `apiFetch`.
-
-### v3.2.0 (2026-04-03)
-- **TOTP 2FA**: Full support for MFA setup and verification.
-- **Global Logout Hook**: New `onLogout` callback in `AuthProvider`.
-- **Concurrent Refresh**: Fixed race conditions during token rotation.
-
-### v3.1.x
-- **Namespace Alignment**: Unified branding with `Zhmdff.Auth` NuGet.
-- **Multi-Role Support**: Direct decoding of roles from JWT.
-- **Standardized Payloads**: Prefer `identifier` (Email/Username/Phone) for all auth actions.
-
----
-
-## 📄 License
-MIT License. Created and maintained by [Mahmud Ahmadov](https://github.com/zhmdff).
+### Recommended Prompt for AI Developers
+> "Using @zhmdff/auth-react, create a Profile page component that uses `useAuth` to display user details and `updateProfile` to handle form submissions. Ensure it's wrapped in a client-side layout."

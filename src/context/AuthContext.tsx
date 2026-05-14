@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useRef, PropsWithChildren } from "react";
-import { User, AuthContextType, AuthResult, LoginRequest, RegisterRequest, ChangePasswordRequest, ForgotPasswordRequest, ResetPasswordRequest, MfaVerifyRequest, TwoFactorSetupResult, AuthFetchOptions, UpdateProfileRequest } from "../types";
+import { User, AuthContextType, AuthResult, LoginRequest, RegisterRequest, ChangePasswordRequest, ForgotPasswordRequest, VerifyResetCodeRequest, ResetPasswordRequest, MfaVerifyRequest, TwoFactorSetupResult, AuthFetchOptions, UpdateProfileRequest } from "../types";
 import { apiFetch, refreshSession } from "../lib/apiFetch";
 import { decodeJwtRoles, extractUserRoles, sanitizeReturnUrl } from "../lib/utils";
 
@@ -23,6 +23,7 @@ export const AuthContext = createContext<AuthContextType<any>>({
   loginWithFacebook: () => { throw new Error("AuthContext.loginWithFacebook not implemented"); },
   loginWithApple: () => { throw new Error("AuthContext.loginWithApple not implemented"); },
   forgotPassword: async () => ({ Success: false, ErrorMessage: "AuthContext.forgotPassword not implemented" }),
+  verifyResetCode: async () => ({ Success: false, ErrorMessage: "AuthContext.verifyResetCode not implemented" }),
   resetPassword: async () => ({ Success: false, ErrorMessage: "AuthContext.resetPassword not implemented" }),
   loginPath: "/login",
   setupMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.setupMfa not implemented" }),
@@ -88,17 +89,11 @@ export const AuthProvider = <TUser extends User = User>({
 
   const checkAuth = async (): Promise<boolean> => {
     try {
-      // Use the consolidated refresh lock from apiFetch.ts
       const data = await refreshSession(authUrl, endpoints?.refresh);
 
       if (data && data.Success && data.AccessToken && data.User) {
-        // Decode roles from token (Source of Truth)
         const tokenRoles = decodeJwtRoles(data.AccessToken);
-        
-        // Merge with data.Roles and data.User.Roles
         const dataRoles = data.Roles ?? extractUserRoles(data.User);
-        
-        // Final unique roles
         const allRoles = Array.from(new Set([...tokenRoles, ...dataRoles]));
         
         const enrichedUser = { 
@@ -252,6 +247,21 @@ export const AuthProvider = <TUser extends User = User>({
     }
   };
 
+  const verifyResetCode = async (request: VerifyResetCodeRequest): Promise<AuthResult<TUser>> => {
+    try {
+      return await apiFetch<AuthResult<TUser>>(endpoints?.verifyResetCode || "/verify-reset-code", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to verify reset code";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
   const resetPassword = async (request: ResetPasswordRequest): Promise<AuthResult<TUser>> => {
     try {
       return await apiFetch<AuthResult<TUser>>(endpoints?.resetPassword || "/reset-password", {
@@ -334,6 +344,7 @@ export const AuthProvider = <TUser extends User = User>({
         loginWithFacebook,
         loginWithApple,
         forgotPassword,
+        verifyResetCode,
         resetPassword,
         setupMfa,
         verifyMfa,

@@ -11,6 +11,7 @@ describe('apiFetch', () => {
       ok: true,
       status: 200,
       json: async () => ({ Success: true }),
+      text: async () => JSON.stringify({ Success: true }),
     });
 
     const result = await apiFetch('/test', { apiUrl: 'https://api.example.com' });

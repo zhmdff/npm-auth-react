@@ -71,6 +71,7 @@ export type AuthContextType<TUser = User> = {
   loginWithFacebook: (returnUrl?: string) => void;
   loginWithApple: (returnUrl?: string) => void;
   forgotPassword: (request: ForgotPasswordRequest) => Promise<AuthResult<TUser>>;
+  verifyResetCode: (request: VerifyResetCodeRequest) => Promise<AuthResult<TUser>>;
   resetPassword: (request: ResetPasswordRequest) => Promise<AuthResult<TUser>>;
   setupMfa: () => Promise<TwoFactorSetupResult>;
   verifyMfa: (request: MfaVerifyRequest) => Promise<AuthResult<TUser>>;
@@ -166,6 +167,11 @@ export interface ForgotPasswordRequest {
   Identifier: string;
 }
 
+export interface VerifyResetCodeRequest {
+  Identifier: string;
+  Otp: string;
+}
+
 export interface ResetPasswordRequest {
   Identifier: string;
   Otp: string;
@@ -193,6 +199,7 @@ export interface AuthConfig {
     logout?: string;
     refresh?: string;
     forgotPassword?: string;
+    verifyResetCode?: string;
     resetPassword?: string;
     verifyMfa?: string;
     setupMfa?: string;

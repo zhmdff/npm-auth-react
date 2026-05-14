@@ -37,6 +37,7 @@ export const BaseSocialButton = ({
     borderRadius: "24px",
     padding: "0 16px",
     height: "40px",
+    width: "100%",
     fontSize: "14px",
     fontWeight: 500,
     cursor: "pointer",

@@ -54,6 +54,11 @@ describe('AuthProvider', () => {
         AccessToken: 'fake-token',
         User: { Id: '1', UserName: 'testuser' },
       }),
+      text: async () => JSON.stringify({
+        Success: true,
+        AccessToken: 'fake-token',
+        User: { Id: '1', UserName: 'testuser' },
+      }),
     });
 
     render(

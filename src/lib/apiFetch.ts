@@ -106,7 +106,24 @@ export async function apiFetch<T = unknown>(endpoint: string, options: FetchOpti
     return res as unknown as T;
   }
 
-  return res.json() as Promise<T>;
+  return parseSafeJson<T>(res);
+}
+
+/**
+ * Safely parses JSON response, handling empty bodies.
+ */
+async function parseSafeJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  if (!text) {
+    // For void/empty responses, return a default success object
+    return { Success: true } as T;
+  }
+
+  try {
+    return JSON.parse(text) as T;
+  } catch (err) {
+    throw new Error("Failed to parse response JSON");
+  }
 }
 
 /**
@@ -123,8 +140,12 @@ async function parseApiError(res: Response): Promise<Error> {
   try {
     const errorJson = JSON.parse(errorText);
     
+    // Prioritize the backend's standard "error" field (e.g. {"error": "..."})
+    if (errorJson.error) {
+      errorMessage = errorJson.error;
+    }
     // Handle standard ASP.NET ValidationProblem (errors: { field: [ "err1" ] })
-    if (errorJson.Errors && typeof errorJson.Errors === 'object') {
+    else if (errorJson.Errors && typeof errorJson.Errors === 'object') {
       const errorEntries = Object.entries(errorJson.Errors);
       if (errorEntries.length > 0) {
         errorMessage = errorEntries
@@ -167,7 +188,7 @@ export async function refreshSession(authUrl: string, endpoint: string = "/refre
       }, DEFAULT_TIMEOUT_MS);
 
       if (refreshRes.ok) {
-        return await refreshRes.json();
+        return await parseSafeJson<AuthResult>(refreshRes);
       }
       return null;
     } catch (err) {
@@ -209,7 +230,7 @@ async function handleTokenRefresh<T>(
         throw new Error(await retryRes.text());
       }
       
-      return options.handleJsonResponse !== false ? (retryRes.json() as Promise<T>) : (retryRes as T);
+      return options.handleJsonResponse !== false ? parseSafeJson<T>(retryRes) : (retryRes as T);
     } else {
       // 3. If refresh failed, trigger auth failure
       onAuthFail?.();
