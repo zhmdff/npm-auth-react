@@ -14,13 +14,21 @@ export interface User {
   PhoneNumberConfirmed?: boolean;
   TwoFactorEnabled?: boolean;
   LockoutEnd?: string;
-  SocialProvider?: string;
-  SocialProviderId?: string;
+  SocialAccounts?: SocialAccount[];
+}
+
+export interface SocialAccount {
+  Provider: string;
+  ProviderUserId: string;
+  Email?: string;
+  LinkedAt: string;
 }
 
 export interface AuthResult<TUser = User> {
   Success: boolean;
   RequiresTwoFactor?: boolean;
+  LinkRequired?: boolean;
+  Email?: string;
   AccessToken?: string;
   RefreshToken?: string;
   ErrorMessage?: string;
@@ -76,6 +84,8 @@ export type AuthContextType<TUser = User> = {
   setupMfa: () => Promise<TwoFactorSetupResult>;
   verifyMfa: (request: MfaVerifyRequest) => Promise<AuthResult<TUser>>;
   updateProfile: (request: UpdateProfileRequest) => Promise<AuthResult<TUser>>;
+  unlinkAccount: (provider: string) => Promise<AuthResult<TUser>>;
+  confirmLink: (request: ConfirmLinkRequest) => Promise<AuthResult<TUser>>;
   loginPath?: string;
   onLogout?: () => void;
 };
@@ -181,6 +191,13 @@ export interface ResetPasswordRequest {
 export interface MfaVerifyRequest {
   UserId: string;
   Code: string;
+}
+
+export interface ConfirmLinkRequest {
+  Email: string;
+  Password: string;
+  Provider: string;
+  ProviderUserId: string;
 }
 
 export interface AuthConfig {

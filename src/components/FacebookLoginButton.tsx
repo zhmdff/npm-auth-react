@@ -7,19 +7,21 @@ export interface FacebookLoginButtonProps {
   text?: string;
   className?: string;
   style?: React.CSSProperties;
+  onClick?: () => void;
 }
 
 export const FacebookLoginButton = ({ 
   returnUrl, 
   text = "Sign in with Facebook", 
   className, 
-  style 
+  style,
+  onClick
 }: FacebookLoginButtonProps) => {
   const { loginWithFacebook } = useAuth();
 
   return (
     <BaseSocialButton
-      onLogin={() => loginWithFacebook(returnUrl)}
+      onLogin={onClick || (() => loginWithFacebook(returnUrl))}
       text={text}
       className={className}
       style={style}

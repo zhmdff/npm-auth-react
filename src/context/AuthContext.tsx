@@ -29,9 +29,11 @@ export const AuthContext = createContext<AuthContextType<any>>({
   setupMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.setupMfa not implemented" }),
   verifyMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.verifyMfa not implemented" }),
   updateProfile: async () => ({ Success: false, ErrorMessage: "AuthContext.updateProfile not implemented" }),
+  unlinkAccount: async () => ({ Success: false, ErrorMessage: "AuthContext.unlinkAccount not implemented" }),
+  confirmLink: async () => ({ Success: false, ErrorMessage: "AuthContext.confirmLink not implemented" }),
 });
 
-import { AuthConfig } from "../types";
+import { AuthConfig, ConfirmLinkRequest } from "../types";
 
 export interface AuthProviderProps extends PropsWithChildren, AuthConfig {}
 
@@ -322,6 +324,47 @@ export const AuthProvider = <TUser extends User = User>({
     }
   };
 
+  const unlinkAccount = async (provider: string): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>("/unlink-social", {
+        method: "POST",
+        body: { Provider: provider },
+        authUrl,
+        apiUrl: authUrl,
+        token: accessToken,
+        onTokenRefresh: (newToken) => {
+          handleSetToken(newToken, user);
+        },
+      });
+      if (data.Success && data.User) {
+        handleSetToken(accessToken, data.User);
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to unlink account";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const confirmLink = async (request: ConfirmLinkRequest): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>("/confirm-link", {
+        method: "POST",
+        body: request,
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+      if (data.Success && data.AccessToken && data.User) {
+        handleSetToken(data.AccessToken, data.User);
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to confirm link";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
   return (
     <AuthContext.Provider 
       value={{ 
@@ -349,6 +392,8 @@ export const AuthProvider = <TUser extends User = User>({
         setupMfa,
         verifyMfa,
         updateProfile,
+        unlinkAccount,
+        confirmLink,
         loginPath
       }}
     >

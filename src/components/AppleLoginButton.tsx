@@ -7,19 +7,21 @@ export interface AppleLoginButtonProps {
   text?: string;
   className?: string;
   style?: React.CSSProperties;
+  onClick?: () => void;
 }
 
 export const AppleLoginButton = ({ 
   returnUrl, 
   text = "Sign in with Apple", 
   className, 
-  style 
+  style,
+  onClick
 }: AppleLoginButtonProps) => {
   const { loginWithApple } = useAuth();
 
   return (
     <BaseSocialButton
-      onLogin={() => loginWithApple(returnUrl)}
+      onLogin={onClick || (() => loginWithApple(returnUrl))}
       text={text}
       className={className}
       style={style}

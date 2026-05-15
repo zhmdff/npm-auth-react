@@ -7,19 +7,21 @@ export interface GitHubLoginButtonProps {
   text?: string;
   className?: string;
   style?: React.CSSProperties;
+  onClick?: () => void;
 }
 
 export const GitHubLoginButton = ({ 
   returnUrl, 
   text = "Sign in with GitHub", 
   className, 
-  style 
+  style,
+  onClick
 }: GitHubLoginButtonProps) => {
   const { loginWithGitHub } = useAuth();
 
   return (
     <BaseSocialButton
-      onLogin={() => loginWithGitHub(returnUrl)}
+      onLogin={onClick || (() => loginWithGitHub(returnUrl))}
       text={text}
       className={className}
       style={style}

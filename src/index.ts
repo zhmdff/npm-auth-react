@@ -12,4 +12,6 @@ export * from "./components/GoogleLoginButton";
 export * from "./components/GitHubLoginButton";
 export * from "./components/FacebookLoginButton";
 export * from "./components/AppleLoginButton";
+export * from "./components/ConfirmSocialLink";
+export * from "./components/SocialAccountsList";
 

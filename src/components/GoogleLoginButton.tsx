@@ -7,19 +7,21 @@ export interface GoogleLoginButtonProps {
   text?: string;
   className?: string;
   style?: React.CSSProperties;
+  onClick?: () => void;
 }
 
 export const GoogleLoginButton = ({ 
   returnUrl, 
   text = "Sign in with Google", 
   className, 
-  style 
+  style,
+  onClick
 }: GoogleLoginButtonProps) => {
   const { loginWithGoogle } = useAuth();
 
   return (
     <BaseSocialButton
-      onLogin={() => loginWithGoogle(returnUrl)}
+      onLogin={onClick || (() => loginWithGoogle(returnUrl))}
       text={text}
       className={className}
       style={style}
