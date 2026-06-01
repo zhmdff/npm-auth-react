@@ -171,24 +171,114 @@ const refreshLocks = new Map<string, Promise<AuthResult | null>>();
 
 import { AuthResult } from "../types";
 
+// ── Cross-tab refresh coordination ──────────────────────────────────────────
+
+const LOCK_KEY_PREFIX = "auth_refresh_lock_";
+const LOCK_TTL_MS = 5000;
+const BROADCAST_CHANNEL_NAME = "auth_refresh";
+
+const isBrowser =
+  typeof window !== "undefined" && typeof localStorage !== "undefined";
+
+function getLockKey(authUrl: string): string {
+  return `${LOCK_KEY_PREFIX}${authUrl.trim().toLowerCase()}`;
+}
+
+function acquireLock(authUrl: string): boolean {
+  if (!isBrowser) return true;
+  const key = getLockKey(authUrl);
+  const raw = localStorage.getItem(key);
+  if (raw) {
+    try {
+      const { lockedAt } = JSON.parse(raw) as { lockedAt: number };
+      if (Date.now() - lockedAt < LOCK_TTL_MS) return false;
+    } catch {
+      // corrupt entry — overwrite
+    }
+  }
+  localStorage.setItem(key, JSON.stringify({ lockedAt: Date.now() }));
+  return true;
+}
+
+function releaseLock(authUrl: string): void {
+  if (!isBrowser) return;
+  localStorage.removeItem(getLockKey(authUrl));
+}
+
+function waitForBroadcast(authUrl: string, timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    let channel: InstanceType<typeof BroadcastChannel> | null = null;
+    const timer = setTimeout(() => {
+      channel?.close();
+      resolve(null);
+    }, timeoutMs);
+
+    try {
+      channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+      channel.onmessage = (e: MessageEvent) => {
+        const data = e.data as { type?: string; authUrl?: string; token?: string };
+        if (
+          data?.type === "token-refreshed" &&
+          data.authUrl?.trim().toLowerCase() === authUrl.trim().toLowerCase()
+        ) {
+          clearTimeout(timer);
+          channel?.close();
+          resolve(data.token ?? null);
+        }
+      };
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+function broadcastToken(authUrl: string, token: string): void {
+  try {
+    const channel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+    channel.postMessage({ type: "token-refreshed", authUrl, token });
+    channel.close();
+  } catch {
+    // silent fallback
+  }
+}
+
 /**
  * Shared refresh logic used by both AuthContext (on mount) and apiFetch (on 401).
- * Ensures only one request is in-flight.
+ * Ensures only one request is in-flight per tab (refreshLocks) and coordinates
+ * across tabs via a localStorage mutex + BroadcastChannel token sharing.
  */
-export async function refreshSession(authUrl: string, endpoint: string = "/refresh"): Promise<AuthResult | null> {
+export async function refreshSession(
+  authUrl: string,
+  endpoint: string = "/refresh"
+): Promise<AuthResult | null> {
   const lockKey = authUrl.trim().toLowerCase();
+
+  // Fast path: already refreshing in this tab
   const existing = refreshLocks.get(lockKey);
   if (existing) return existing;
 
+  // Cross-tab: check if another tab holds the lock
+  if (isBrowser && !acquireLock(authUrl)) {
+    const token = await waitForBroadcast(authUrl, LOCK_TTL_MS);
+    if (token) return { AccessToken: token } as AuthResult;
+    // Timeout — fall through to own refresh (lock may now be stale)
+  }
+
   const refreshPromise = (async () => {
     try {
-      const refreshRes = await fetchWithTimeout(`${authUrl}${endpoint}`, {
-        method: "POST",
-        credentials: "include",
-      }, DEFAULT_TIMEOUT_MS);
+      const refreshRes = await fetchWithTimeout(
+        `${authUrl}${endpoint}`,
+        { method: "POST", credentials: "include" },
+        DEFAULT_TIMEOUT_MS
+      );
 
       if (refreshRes.ok) {
-        return await parseSafeJson<AuthResult>(refreshRes);
+        const result = await parseSafeJson<AuthResult>(refreshRes);
+        if (result?.AccessToken && isBrowser) {
+          broadcastToken(authUrl, result.AccessToken);
+        }
+        return result;
       }
       return null;
     } catch (err) {
@@ -196,6 +286,7 @@ export async function refreshSession(authUrl: string, endpoint: string = "/refre
       return null;
     } finally {
       refreshLocks.delete(lockKey);
+      if (isBrowser) releaseLock(authUrl);
     }
   })();
 
