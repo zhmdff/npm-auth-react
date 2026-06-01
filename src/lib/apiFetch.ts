@@ -1,3 +1,5 @@
+import { AuthResult } from "../types";
+
 export type FetchOptions = {
   /**
    * HTTP method. PATCH is included to support admin endpoints
@@ -169,8 +171,6 @@ async function parseApiError(res: Response): Promise<Error> {
  */
 const refreshLocks = new Map<string, Promise<AuthResult | null>>();
 
-import { AuthResult } from "../types";
-
 // ── Cross-tab refresh coordination ──────────────────────────────────────────
 
 const LOCK_KEY_PREFIX = "auth_refresh_lock_";
@@ -261,7 +261,7 @@ export async function refreshSession(
   // Cross-tab: check if another tab holds the lock
   if (isBrowser && !acquireLock(authUrl)) {
     const token = await waitForBroadcast(authUrl, LOCK_TTL_MS);
-    if (token) return { AccessToken: token } as AuthResult;
+    if (token) return { AccessToken: token, Success: true } as AuthResult;
     // Timeout — fall through to own refresh (lock may now be stale)
   }
 

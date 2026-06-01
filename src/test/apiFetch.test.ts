@@ -62,7 +62,8 @@ describe('refreshSession cross-tab lock', () => {
     const lockKey = `auth_refresh_lock_${authUrl.trim().toLowerCase()}`;
     localStorage.setItem(lockKey, JSON.stringify({ lockedAt: Date.now() }));
 
-    // Another tab broadcasts the token after 50ms
+    // Note: do not use vi.useFakeTimers() in this test — the 50ms setTimeout
+    // must fire in real time for the BroadcastChannel mock to deliver the message.
     setTimeout(() => {
       const bc = new (global as any).BroadcastChannel('auth_refresh');
       bc.postMessage({ type: 'token-refreshed', authUrl, token: 'broadcast-token' });
