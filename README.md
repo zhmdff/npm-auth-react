@@ -1,6 +1,6 @@
 # ⚛️ @zhmdff/auth-react — Master Documentation
 
-**Version:** `3.4.0` | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
+**Version:** `3.5.0` | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
 
 The official React/Next.js client library for the `Zhmdff.Auth` ecosystem. Provides seamless state management, automatic token rotation, and ready-to-use UI components.
 
@@ -34,6 +34,11 @@ The official React/Next.js client library for the `Zhmdff.Auth` ecosystem. Provi
 | **Token Storage** | Memory + Cookies | JWT in memory for security; Refresh Token in Cookies to prevent XSS. |
 | **Naming** | Standard Hooks | Follows `use[Feature]` naming convention. |
 | **Error Handling** | Throws Exceptions | Utility functions throw on non-2xx; hooks return `{ Success: false }`. |
+
+### ⚠️ Common Pitfalls (v3.4.1 Update)
+- **PascalCase**: Context properties are `User`, `IsLoading`, and `AccessToken`. CamelCase will result in `undefined`.
+- **Imports**: Use `import type` for interfaces (e.g., `LoginRequest`) to avoid Vite/ESM runtime errors.
+- **Login Payload**: The API expects `Identifier` (Email/Username) and `Password` (PascalCase).
 
 ---
 
@@ -109,14 +114,3 @@ export function App() {
 }
 ```
 
----
-
-## 🤖 AI Agent Consumption Protocol
-
-### Parsing Instructions
-- **Types**: All types are exported from `@zhmdff/auth-react`.
-- **Interceptors**: Do NOT manually handle token expiration; use the `fetch` method from `useAuth`.
-- **User State**: Use the `User` object from `useAuth` for UI logic; use `AccessToken` only for legacy manual requests.
-
-### Recommended Prompt for AI Developers
-> "Using @zhmdff/auth-react, create a Profile page component that uses `useAuth` to display user details and `updateProfile` to handle form submissions. Ensure it's wrapped in a client-side layout."
