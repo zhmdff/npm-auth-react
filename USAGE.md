@@ -213,3 +213,7 @@ console.log(User?.CompanyName);
 1. **Refresh Tokens**: Always use `Auth:Cookie:UseCookies: true` on the backend to keep refresh tokens out of JavaScript's reach.
 2. **Access Tokens**: Access tokens are short-lived and stored in memory only. Never persist them to `localStorage`.
 3. **SSR**: `useAuth` is a client-side hook. For Server Component protection, use Next.js Middleware to check for the session cookie.
+
+---
+
+For full-stack integration (backend + frontend together) see [docs/USAGE.md](../../docs/USAGE.md).
