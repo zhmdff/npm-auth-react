@@ -36,6 +36,8 @@ export interface AuthResult<TUser = User> {
   User?: TUser;
   Roles?: string[];
   Permissions?: string[];
+  /** Set when ErrorMessage is a lockout failure — ISO datetime, use it to localize the message and show a countdown. */
+  LockoutEnd?: string;
 }
 
 export interface ApiErrorPayload {

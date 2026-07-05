@@ -52,9 +52,15 @@ export const AuthGuard = ({
       if (onUnauthenticated) {
         onUnauthenticated();
       } else {
-        const currentPath = window.location.pathname;
+        const currentPath = window.location.hash.startsWith("#/")
+          ? window.location.hash.slice(1).split("?")[0]
+          : window.location.pathname;
         if (currentPath !== safeLoginPath && currentPath !== `${safeLoginPath}/`) {
-          window.location.href = safeLoginPath;
+          if (window.location.hash.startsWith("#/")) {
+            window.location.hash = safeLoginPath;
+          } else {
+            window.location.href = safeLoginPath;
+          }
         }
       }
     }
