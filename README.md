@@ -1,6 +1,6 @@
 # ⚛️ @zhmdff/auth-react — Master Documentation
 
-**Version:** `3.5.0` | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
+**Version:** `3.5.1` | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
 
 The official React/Next.js client library for the `Zhmdff.Auth` ecosystem. Provides seamless state management, automatic token rotation, and ready-to-use UI components.
 
