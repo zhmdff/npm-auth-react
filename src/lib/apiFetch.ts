@@ -35,6 +35,19 @@ export type FetchOptions = {
 
 const DEFAULT_TIMEOUT_MS = 15000;
 
+/**
+ * Thrown by refreshSession when the refresh request could not reach the server
+ * (network drop, timeout, 5xx) — as opposed to the server explicitly rejecting
+ * the refresh token. Callers must NOT treat this as "log the user out": the
+ * session may still be valid, just unreachable right now.
+ */
+export class RefreshNetworkError extends Error {
+  constructor() {
+    super("Token refresh could not reach the server");
+    this.name = "RefreshNetworkError";
+  }
+}
+
 export async function apiFetch<T = unknown>(endpoint: string, options: FetchOptions = {}): Promise<T> {
   const { 
     method = "GET", 
@@ -280,10 +293,17 @@ export async function refreshSession(
         }
         return result;
       }
-      return null;
+      // Server explicitly rejected the refresh (expired/invalid/revoked) — real logout.
+      if (refreshRes.status === 401 || refreshRes.status === 403) return null;
+      // Any other server response (5xx, etc.) is not proof the session is invalid.
+      throw new Error(`Refresh endpoint returned ${refreshRes.status}`);
     } catch (err) {
+      if (err instanceof Error && err.message.startsWith("Refresh endpoint returned")) {
+        throw err;
+      }
+      // Network/timeout failure — session may still be valid, don't force logout.
       console.error("Token refresh request failed:", err);
-      return null;
+      throw new RefreshNetworkError();
     } finally {
       refreshLocks.delete(lockKey);
       if (isBrowser) releaseLock(authUrl);
@@ -302,35 +322,42 @@ async function handleTokenRefresh<T>(
 ) {
   const { onTokenRefresh, onAuthFail, authUrl = "/auth", apiUrl = "/api", timeoutMs = DEFAULT_TIMEOUT_MS, signal } = options;
 
+  let result: AuthResult | null;
   try {
     // 1. Wait for the shared refresh lock
-    const result = await refreshSession(authUrl);
-    const nextToken = result?.AccessToken;
-
-    // 2. If refresh succeeded, retry the original request
-    if (nextToken) {
-      if (onTokenRefresh) onTokenRefresh(nextToken);
-      
-      headers["Authorization"] = `Bearer ${nextToken}`;
-      const retryRes = await fetchWithTimeout(`${apiUrl}${endpoint}`, {
-        ...config,
-        headers,
-      }, timeoutMs, signal);
-
-      if (!retryRes.ok) {
-        throw new Error(await retryRes.text());
-      }
-      
-      return options.handleJsonResponse !== false ? parseSafeJson<T>(retryRes) : (retryRes as T);
-    } else {
-      // 3. If refresh failed, trigger auth failure
-      onAuthFail?.();
-      throw new Error("Session expired");
-    }
+    result = await refreshSession(authUrl);
   } catch (err) {
+    if (err instanceof RefreshNetworkError) {
+      // Couldn't reach the refresh endpoint — session may still be valid, don't log out.
+      throw err;
+    }
     onAuthFail?.();
     throw err;
   }
+
+  const nextToken = result?.AccessToken;
+
+  // 2. If refresh succeeded, retry the original request
+  if (nextToken) {
+    if (onTokenRefresh) onTokenRefresh(nextToken);
+
+    headers["Authorization"] = `Bearer ${nextToken}`;
+    const retryRes = await fetchWithTimeout(`${apiUrl}${endpoint}`, {
+      ...config,
+      headers,
+    }, timeoutMs, signal);
+
+    if (!retryRes.ok) {
+      // The retried request itself failed (e.g. transient 5xx) — not an auth problem.
+      throw await parseApiError(retryRes);
+    }
+
+    return options.handleJsonResponse !== false ? parseSafeJson<T>(retryRes) : (retryRes as T);
+  }
+
+  // 3. Server explicitly rejected the refresh — real logout.
+  onAuthFail?.();
+  throw new Error("Session expired");
 }
 
 function fetchWithTimeout(
