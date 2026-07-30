@@ -1,6 +1,6 @@
 {
   "name": "@zhmdff/auth-react",
-  "version": "3.5.4",
+  "version": "3.5.5",
   "description": "Plug and play authentication library for React/Next.js",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",

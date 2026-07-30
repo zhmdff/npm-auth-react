@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, PropsWithChildren } from "react";
 import { User, AuthContextType, AuthResult, LoginRequest, RegisterRequest, ChangePasswordRequest, ForgotPasswordRequest, VerifyResetCodeRequest, ResetPasswordRequest, MfaVerifyRequest, TwoFactorSetupResult, AuthFetchOptions, UpdateProfileRequest } from "../types";
-import { apiFetch, refreshSession } from "../lib/apiFetch";
+import { apiFetch, refreshSession, RefreshNetworkError } from "../lib/apiFetch";
 import { decodeJwtRoles, extractUserRoles, sanitizeReturnUrl } from "../lib/utils";
 
 export const AuthContext = createContext<AuthContextType<any>>({
@@ -89,29 +89,41 @@ export const AuthProvider = <TUser extends User = User>({
     });
   };
 
+  // Cold-start network hiccups (DNS/TLS not warm yet, brief connectivity drop) must not force
+  // a valid session to log out — retry a couple times before giving up, same distinction
+  // RefreshNetworkError already gets in the on-demand 401 retry path (handleTokenRefresh).
+  const CHECK_AUTH_NETWORK_RETRIES = 2;
+  const CHECK_AUTH_RETRY_DELAY_MS = 700;
+
   const checkAuth = async (): Promise<boolean> => {
-    try {
-      const data = await refreshSession(authUrl, endpoints?.refresh);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const data = await refreshSession(authUrl, endpoints?.refresh);
 
-      if (data && data.Success && data.AccessToken && data.User) {
-        const tokenRoles = decodeJwtRoles(data.AccessToken);
-        const dataRoles = data.Roles ?? extractUserRoles(data.User);
-        const allRoles = Array.from(new Set([...tokenRoles, ...dataRoles]));
-        
-        const enrichedUser = { 
-          ...data.User,
-          Roles: allRoles,
-        } as TUser;
+        if (data && data.Success && data.AccessToken && data.User) {
+          const tokenRoles = decodeJwtRoles(data.AccessToken);
+          const dataRoles = data.Roles ?? extractUserRoles(data.User);
+          const allRoles = Array.from(new Set([...tokenRoles, ...dataRoles]));
 
-        handleSetToken(data.AccessToken, enrichedUser);
-        return true;
+          const enrichedUser = {
+            ...data.User,
+            Roles: allRoles,
+          } as TUser;
+
+          handleSetToken(data.AccessToken, enrichedUser);
+          return true;
+        }
+
+        handleSetToken(null, null);
+        return false;
+      } catch (err) {
+        if (err instanceof RefreshNetworkError && attempt < CHECK_AUTH_NETWORK_RETRIES) {
+          await new Promise((r) => setTimeout(r, CHECK_AUTH_RETRY_DELAY_MS));
+          continue;
+        }
+        handleSetToken(null, null);
+        return false;
       }
-      
-      handleSetToken(null, null);
-      return false;
-    } catch {
-      handleSetToken(null, null);
-      return false;
     }
   };
 
