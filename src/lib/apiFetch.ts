@@ -294,7 +294,13 @@ export async function refreshSession(
         return result;
       }
       // Server explicitly rejected the refresh (expired/invalid/revoked) — real logout.
-      if (refreshRes.status === 401 || refreshRes.status === 403) return null;
+      // The /auth/refresh endpoint responds 400 for a rejected token (not 401/403).
+      if (
+        refreshRes.status === 400 ||
+        refreshRes.status === 401 ||
+        refreshRes.status === 403
+      )
+        return null;
       // Any other server response (5xx, etc.) is not proof the session is invalid.
       throw new Error(`Refresh endpoint returned ${refreshRes.status}`);
     } catch (err) {
