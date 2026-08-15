@@ -144,17 +144,31 @@ async function parseSafeJson<T>(res: Response): Promise<T> {
 /**
  * Parses an error response from the API, handling standard formats and validation problems.
  */
+export class ApiError extends Error {
+  status?: number;
+  data?: unknown;
+
+  constructor(message: string, status?: number, data?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
 async function parseApiError(res: Response): Promise<Error> {
   if (res.status >= 500) {
-    return new Error("An unexpected error occurred. Please try again.");
+    return new ApiError("An unexpected error occurred. Please try again.", res.status);
   }
 
   const errorText = await res.text();
   let errorMessage = "An error occurred";
-  
+  let errorData: unknown;
+
   try {
     const errorJson = JSON.parse(errorText);
-    
+    errorData = errorJson.Data ?? errorJson.data;
+
     // Prioritize the backend's standard "error" field (e.g. {"error": "..."})
     if (errorJson.error) {
       errorMessage = errorJson.error;
@@ -173,8 +187,8 @@ async function parseApiError(res: Response): Promise<Error> {
   } catch {
     errorMessage = errorText || errorMessage;
   }
-  
-  return new Error(errorMessage);
+
+  return new ApiError(errorMessage, res.status, errorData);
 }
 
 /**
