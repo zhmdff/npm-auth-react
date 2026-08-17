@@ -14,6 +14,8 @@ export const AuthContext = createContext<AuthContextType<any>>({
   checkAuth: async () => false,
   logout: async () => {},
   login: async () => ({ Success: false, ErrorMessage: "AuthContext.login not implemented" }),
+  deviceLogin: async () => ({ Success: false, ErrorMessage: "AuthContext.deviceLogin not implemented" }),
+  forgetDevice: async () => {},
   register: async () => ({ Success: false, ErrorMessage: "AuthContext.register not implemented" }),
   emergencyLogin: async () => ({ Success: false, ErrorMessage: "AuthContext.emergencyLogin not implemented" }),
   changePassword: async () => ({ Success: false, ErrorMessage: "AuthContext.changePassword not implemented" }),
@@ -159,6 +161,39 @@ export const AuthProvider = <TUser extends User = User>({
     } catch (err) {
       const message = err instanceof Error ? err.message : "Login failed";
       return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const deviceLogin = async (token: string): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>(endpoints?.deviceLogin || "/device/login", {
+        method: "POST",
+        body: { DeviceToken: token },
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+      if (data.Success && data.AccessToken && data.User) {
+        handleSetToken(data.AccessToken, data.User);
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Device login failed";
+      return { Success: false, ErrorMessage: message };
+    }
+  };
+
+  const forgetDevice = async (token: string): Promise<void> => {
+    try {
+      await apiFetch<void>(endpoints?.deviceForget || "/device/forget", {
+        method: "POST",
+        body: { DeviceToken: token },
+        authUrl,
+        apiUrl: authUrl,
+        disableAutoRefresh: true,
+      });
+    } catch (err) {
+      console.error("forgetDevice failed:", err);
     }
   };
 
@@ -387,9 +422,11 @@ export const AuthProvider = <TUser extends User = User>({
         User: user, 
         setUser: (u: any) => setUser(u), 
         IsLoading: isLoading,
-        checkAuth, 
+        checkAuth,
         logout,
         login,
+        deviceLogin,
+        forgetDevice,
         register,
         emergencyLogin,
         changePassword,

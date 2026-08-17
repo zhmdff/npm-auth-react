@@ -72,3 +72,66 @@ describe('AuthProvider', () => {
     });
   });
 });
+
+describe('AuthProvider deviceLogin/forgetDevice', () => {
+  const config: AuthConfig = {
+    authUrl: '/auth',
+    apiUrl: '/api',
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    global.fetch = vi.fn();
+  });
+
+  it('deviceLogin posts to /device/login and applies the returned session', async () => {
+    (global.fetch as any)
+      .mockResolvedValueOnce({ ok: false, status: 401, text: async () => '' }) // initial checkAuth
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ Success: true, AccessToken: 'new-at', DeviceToken: 'new-dt', User: { Id: '1', UserName: 'remembered' } }),
+        text: async () => JSON.stringify({ Success: true, AccessToken: 'new-at', DeviceToken: 'new-dt', User: { Id: '1', UserName: 'remembered' } }),
+      });
+
+    let ctx: any;
+    const Capture = () => { ctx = useContext(AuthContext); return null; };
+
+    render(
+      <AuthProvider {...config}>
+        <Capture />
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(ctx?.IsLoading).toBe(false));
+
+    const result = await ctx.deviceLogin('old-dt');
+
+    expect(result.Success).toBe(true);
+    expect(result.DeviceToken).toBe('new-dt');
+    await waitFor(() => expect(ctx.User?.UserName).toBe('remembered'));
+  });
+
+  it('forgetDevice posts to /device/forget', async () => {
+    (global.fetch as any)
+      .mockResolvedValueOnce({ ok: false, status: 401, text: async () => '' })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}), text: async () => '{}' });
+
+    let ctx: any;
+    const Capture = () => { ctx = useContext(AuthContext); return null; };
+
+    render(
+      <AuthProvider {...config}>
+        <Capture />
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(ctx?.IsLoading).toBe(false));
+
+    await ctx.forgetDevice('old-dt');
+
+    const calls = (global.fetch as any).mock.calls;
+    const lastCall = calls[calls.length - 1];
+    expect(lastCall[0]).toBe('/auth/device/forget');
+  });
+});

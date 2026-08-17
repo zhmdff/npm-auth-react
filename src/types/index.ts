@@ -38,6 +38,8 @@ export interface AuthResult<TUser = User> {
   Permissions?: string[];
   /** Set when ErrorMessage is a lockout failure — ISO datetime, use it to localize the message and show a countdown. */
   LockoutEnd?: string;
+  /** Present when the caller opted into RememberDevice on login, or after a successful deviceLogin/redeem. Opaque — store and resubmit as-is. */
+  DeviceToken?: string;
 }
 
 export interface ApiErrorPayload {
@@ -72,6 +74,8 @@ export type AuthContextType<TUser = User> = {
   checkAuth: () => Promise<boolean>;
   logout: () => Promise<void>;
   login: (request: LoginRequest) => Promise<AuthResult<TUser>>;
+  deviceLogin: (token: string) => Promise<AuthResult<TUser>>;
+  forgetDevice: (token: string) => Promise<void>;
   register: (request: RegisterRequest) => Promise<AuthResult<TUser>>;
   emergencyLogin: (emergencyKey: string) => Promise<AuthResult<TUser>>;
   changePassword: (request: ChangePasswordRequest) => Promise<AuthResult<TUser>>;
@@ -152,6 +156,7 @@ export interface Permission {
 export interface LoginRequest {
   Identifier: string;
   Password: string;
+  RememberDevice?: boolean;
 }
 
 export interface RegisterRequest {
@@ -224,5 +229,7 @@ export interface AuthConfig {
     setupMfa?: string;
     profile?: string;
     changePassword?: string;
+    deviceLogin?: string;
+    deviceForget?: string;
   };
 }
