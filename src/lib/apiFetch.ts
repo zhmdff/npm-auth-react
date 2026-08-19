@@ -315,12 +315,15 @@ export async function refreshSession(
         refreshRes.status === 403
       )
         return null;
-      // Any other server response (5xx, etc.) is not proof the session is invalid.
-      throw new Error(`Refresh endpoint returned ${refreshRes.status}`);
+      // Any other server response (5xx, etc.) is not proof the session is invalid —
+      // matches RefreshNetworkError's documented contract (network drop, timeout, 5xx),
+      // so both checkAuth's retry loop and handleTokenRefresh's onAuthFail guard treat
+      // "backend unreachable/not ready" the same as "can't reach it at all" and don't
+      // force a logout on a transient 503 (e.g. agent still mid DB-migration).
+      console.error(`Token refresh request failed: server returned ${refreshRes.status}`);
+      throw new RefreshNetworkError();
     } catch (err) {
-      if (err instanceof Error && err.message.startsWith("Refresh endpoint returned")) {
-        throw err;
-      }
+      if (err instanceof RefreshNetworkError) throw err;
       // Network/timeout failure — session may still be valid, don't force logout.
       console.error("Token refresh request failed:", err);
       throw new RefreshNetworkError();
