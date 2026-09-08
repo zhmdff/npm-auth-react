@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useRef, PropsWithChildren } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, PropsWithChildren } from "react";
 import { User, AuthContextType, AuthResult, LoginRequest, RegisterRequest, ChangePasswordRequest, ForgotPasswordRequest, VerifyResetCodeRequest, ResetPasswordRequest, MfaVerifyRequest, TwoFactorSetupResult, AuthFetchOptions, UpdateProfileRequest } from "../types";
 import { apiFetch, refreshSession, RefreshNetworkError } from "../lib/apiFetch";
 import { decodeJwtRoles, extractUserRoles, sanitizeReturnUrl } from "../lib/utils";
@@ -47,10 +47,35 @@ export const AuthProvider = <TUser extends User = User>({
   onLogout,
   endpoints 
 }: AuthProviderProps) => {
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [user, setUser] = useState<TUser | null>(null);
+  const [accessToken, setAccessTokenState] = useState<string | null>(null);
+  const [user, setUserState] = useState<TUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const initialCheckRef = useRef(false);
+
+  // Mirror latest state for handlers that need to read the current value
+  // without taking a dependency on it (which would otherwise force their
+  // identity to change on every state update, defeating memoization below).
+  const accessTokenRef = useRef(accessToken);
+  useEffect(() => {
+    accessTokenRef.current = accessToken;
+  }, [accessToken]);
+
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  const handleSetToken = useCallback((token: string | null, userData: TUser | null) => {
+    const wasLoggedIn = !!accessTokenRef.current;
+    const isLoggingOut = wasLoggedIn && !token;
+
+    setAccessTokenState(token);
+    setUserState(userData);
+
+    if (isLoggingOut && onLogout) {
+      onLogout();
+    }
+  }, [onLogout]);
 
   // Initial check on mount
   useEffect(() => {
@@ -64,32 +89,20 @@ export const AuthProvider = <TUser extends User = User>({
     init();
   }, []);
 
-  const handleSetToken = (token: string | null, userData: TUser | null) => {
-    const wasLoggedIn = !!accessToken;
-    const isLoggingOut = wasLoggedIn && !token;
-
-    setAccessToken(token);
-    setUser(userData);
-
-    if (isLoggingOut && onLogout) {
-      onLogout();
-    }
-  };
-
-  const customFetch = async <T = unknown>(endpoint: string, options: AuthFetchOptions = {}): Promise<T> => {
+  const customFetch = useCallback(async <T = unknown>(endpoint: string, options: AuthFetchOptions = {}): Promise<T> => {
     return apiFetch(endpoint, {
       ...options,
       token: accessToken,
       apiUrl: apiUrl || "",
       authUrl,
       onTokenRefresh: (newToken) => {
-        handleSetToken(newToken, user);
+        handleSetToken(newToken, userRef.current);
       },
       onAuthFail: () => {
         handleSetToken(null, null); // Logout
       }
     });
-  };
+  }, [accessToken, apiUrl, authUrl, handleSetToken]);
 
   // Cold-start network hiccups (DNS/TLS not warm yet, brief connectivity drop) must not force
   // a valid session to log out — retry a couple times before giving up, same distinction
@@ -97,7 +110,7 @@ export const AuthProvider = <TUser extends User = User>({
   const CHECK_AUTH_NETWORK_RETRIES = 2;
   const CHECK_AUTH_RETRY_DELAY_MS = 700;
 
-  const checkAuth = async (): Promise<boolean> => {
+  const checkAuth = useCallback(async (): Promise<boolean> => {
     for (let attempt = 0; ; attempt++) {
       try {
         const data = await refreshSession(authUrl, endpoints?.refresh);
@@ -127,9 +140,9 @@ export const AuthProvider = <TUser extends User = User>({
         return false;
       }
     }
-  };
+  }, [authUrl, endpoints?.refresh, handleSetToken]);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await apiFetch<void>(endpoints?.logout || "/logout", {
         method: "POST",
@@ -143,9 +156,9 @@ export const AuthProvider = <TUser extends User = User>({
     } finally {
       handleSetToken(null, null);
     }
-  };
+  }, [accessToken, authUrl, endpoints?.logout, handleSetToken]);
 
-  const login = async (request: LoginRequest): Promise<AuthResult<TUser>> => {
+  const login = useCallback(async (request: LoginRequest): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<AuthResult<TUser>>(endpoints?.login || "/login", {
         method: "POST",
@@ -162,9 +175,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Login failed";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, endpoints?.login, handleSetToken]);
 
-  const deviceLogin = async (token: string): Promise<AuthResult<TUser>> => {
+  const deviceLogin = useCallback(async (token: string): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<AuthResult<TUser>>(endpoints?.deviceLogin || "/device/login", {
         method: "POST",
@@ -181,9 +194,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Device login failed";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, endpoints?.deviceLogin, handleSetToken]);
 
-  const forgetDevice = async (token: string): Promise<void> => {
+  const forgetDevice = useCallback(async (token: string): Promise<void> => {
     try {
       await apiFetch<void>(endpoints?.deviceForget || "/device/forget", {
         method: "POST",
@@ -195,9 +208,9 @@ export const AuthProvider = <TUser extends User = User>({
     } catch (err) {
       console.error("forgetDevice failed:", err);
     }
-  };
+  }, [authUrl, endpoints?.deviceForget]);
 
-  const register = async (request: RegisterRequest): Promise<AuthResult<TUser>> => {
+  const register = useCallback(async (request: RegisterRequest): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<AuthResult<TUser>>(endpoints?.register || "/register", {
         method: "POST",
@@ -214,9 +227,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Registration failed";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, endpoints?.register, handleSetToken]);
 
-  const emergencyLogin = async (emergencyKey: string): Promise<AuthResult<TUser>> => {
+  const emergencyLogin = useCallback(async (emergencyKey: string): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<any>("/", {
         method: "GET",
@@ -225,7 +238,7 @@ export const AuthProvider = <TUser extends User = User>({
         apiUrl: authUrl,
         disableAutoRefresh: true,
       });
-      
+
       if (data.AccessToken) {
         const result: AuthResult<TUser> = {
           Success: true,
@@ -240,9 +253,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Emergency login failed";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, handleSetToken]);
 
-  const changePassword = async (request: ChangePasswordRequest): Promise<AuthResult<TUser>> => {
+  const changePassword = useCallback(async (request: ChangePasswordRequest): Promise<AuthResult<TUser>> => {
     try {
       return await apiFetch<AuthResult<TUser>>(endpoints?.changePassword || "/change-password", {
         method: "POST",
@@ -255,33 +268,33 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to change password";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [accessToken, authUrl, endpoints?.changePassword]);
 
-  const loginWithGoogle = (returnUrl?: string) => {
+  const loginWithGoogle = useCallback((returnUrl?: string) => {
     const sanitized = sanitizeReturnUrl(returnUrl);
     const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
     window.location.href = `${baseUrl}/google?returnUrl=${encodeURIComponent(sanitized)}`;
-  };
+  }, [authUrl]);
 
-  const loginWithGitHub = (returnUrl?: string) => {
+  const loginWithGitHub = useCallback((returnUrl?: string) => {
     const sanitized = sanitizeReturnUrl(returnUrl);
     const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
     window.location.href = `${baseUrl}/github?returnUrl=${encodeURIComponent(sanitized)}`;
-  };
+  }, [authUrl]);
 
-  const loginWithFacebook = (returnUrl?: string) => {
+  const loginWithFacebook = useCallback((returnUrl?: string) => {
     const sanitized = sanitizeReturnUrl(returnUrl);
     const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
     window.location.href = `${baseUrl}/facebook?returnUrl=${encodeURIComponent(sanitized)}`;
-  };
+  }, [authUrl]);
 
-  const loginWithApple = (returnUrl?: string) => {
+  const loginWithApple = useCallback((returnUrl?: string) => {
     const sanitized = sanitizeReturnUrl(returnUrl);
     const baseUrl = authUrl.endsWith("/") ? authUrl.slice(0, -1) : authUrl;
     window.location.href = `${baseUrl}/apple?returnUrl=${encodeURIComponent(sanitized)}`;
-  };
+  }, [authUrl]);
 
-  const forgotPassword = async (request: ForgotPasswordRequest): Promise<AuthResult<TUser>> => {
+  const forgotPassword = useCallback(async (request: ForgotPasswordRequest): Promise<AuthResult<TUser>> => {
     try {
       return await apiFetch<AuthResult<TUser>>(endpoints?.forgotPassword || "/forgot-password", {
         method: "POST",
@@ -294,9 +307,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to initiate password reset";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, endpoints?.forgotPassword]);
 
-  const verifyResetCode = async (request: VerifyResetCodeRequest): Promise<AuthResult<TUser>> => {
+  const verifyResetCode = useCallback(async (request: VerifyResetCodeRequest): Promise<AuthResult<TUser>> => {
     try {
       return await apiFetch<AuthResult<TUser>>(endpoints?.verifyResetCode || "/verify-reset-code", {
         method: "POST",
@@ -309,9 +322,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to verify reset code";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, endpoints?.verifyResetCode]);
 
-  const resetPassword = async (request: ResetPasswordRequest): Promise<AuthResult<TUser>> => {
+  const resetPassword = useCallback(async (request: ResetPasswordRequest): Promise<AuthResult<TUser>> => {
     try {
       return await apiFetch<AuthResult<TUser>>(endpoints?.resetPassword || "/reset-password", {
         method: "POST",
@@ -324,13 +337,13 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to reset password";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, endpoints?.resetPassword]);
 
-  const setupMfa = async (): Promise<TwoFactorSetupResult> => {
+  const setupMfa = useCallback(async (): Promise<TwoFactorSetupResult> => {
     return customFetch<TwoFactorSetupResult>(endpoints?.setupMfa || "/mfa/setup", { method: "POST" });
-  };
+  }, [customFetch, endpoints?.setupMfa]);
 
-  const updateProfile = async (request: UpdateProfileRequest): Promise<AuthResult<TUser>> => {
+  const updateProfile = useCallback(async (request: UpdateProfileRequest): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<AuthResult<TUser>>(endpoints?.profile || "/profile", {
         method: "PUT",
@@ -339,7 +352,7 @@ export const AuthProvider = <TUser extends User = User>({
         apiUrl: authUrl,
         token: accessToken,
         onTokenRefresh: (newToken) => {
-          handleSetToken(newToken, user);
+          handleSetToken(newToken, userRef.current);
         },
       });
       if (data.Success && data.User) {
@@ -350,9 +363,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to update profile";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [accessToken, authUrl, endpoints?.profile, handleSetToken]);
 
-  const verifyMfa = async (request: MfaVerifyRequest): Promise<AuthResult<TUser>> => {
+  const verifyMfa = useCallback(async (request: MfaVerifyRequest): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<AuthResult<TUser>>(endpoints?.verifyMfa || "/mfa/verify", {
         method: "POST",
@@ -369,9 +382,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to verify MFA";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, endpoints?.verifyMfa, handleSetToken]);
 
-  const unlinkAccount = async (provider: string): Promise<AuthResult<TUser>> => {
+  const unlinkAccount = useCallback(async (provider: string): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<AuthResult<TUser>>("/unlink-social", {
         method: "POST",
@@ -380,7 +393,7 @@ export const AuthProvider = <TUser extends User = User>({
         apiUrl: authUrl,
         token: accessToken,
         onTokenRefresh: (newToken) => {
-          handleSetToken(newToken, user);
+          handleSetToken(newToken, userRef.current);
         },
       });
       if (data.Success && data.User) {
@@ -391,9 +404,9 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to unlink account";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [accessToken, authUrl, handleSetToken]);
 
-  const confirmLink = async (request: ConfirmLinkRequest): Promise<AuthResult<TUser>> => {
+  const confirmLink = useCallback(async (request: ConfirmLinkRequest): Promise<AuthResult<TUser>> => {
     try {
       const data = await apiFetch<AuthResult<TUser>>("/confirm-link", {
         method: "POST",
@@ -410,42 +423,74 @@ export const AuthProvider = <TUser extends User = User>({
       const message = err instanceof Error ? err.message : "Failed to confirm link";
       return { Success: false, ErrorMessage: message };
     }
-  };
+  }, [authUrl, handleSetToken]);
+
+  const setAccessToken = useCallback((token: string | null) => {
+    handleSetToken(token, token ? userRef.current : null);
+  }, [handleSetToken]);
+
+  const setUser = useCallback((u: TUser | null) => setUserState(u), []);
+
+  const value = useMemo<AuthContextType<TUser>>(() => ({
+    AccessToken: accessToken,
+    setAccessToken,
+    User: user,
+    setUser,
+    IsLoading: isLoading,
+    checkAuth,
+    logout,
+    login,
+    deviceLogin,
+    forgetDevice,
+    register,
+    emergencyLogin,
+    changePassword,
+    fetch: customFetch,
+    loginWithGoogle,
+    loginWithGitHub,
+    loginWithFacebook,
+    loginWithApple,
+    forgotPassword,
+    verifyResetCode,
+    resetPassword,
+    setupMfa,
+    verifyMfa,
+    updateProfile,
+    unlinkAccount,
+    confirmLink,
+    loginPath,
+  }), [
+    accessToken,
+    setAccessToken,
+    user,
+    setUser,
+    isLoading,
+    checkAuth,
+    logout,
+    login,
+    deviceLogin,
+    forgetDevice,
+    register,
+    emergencyLogin,
+    changePassword,
+    customFetch,
+    loginWithGoogle,
+    loginWithGitHub,
+    loginWithFacebook,
+    loginWithApple,
+    forgotPassword,
+    verifyResetCode,
+    resetPassword,
+    setupMfa,
+    verifyMfa,
+    updateProfile,
+    unlinkAccount,
+    confirmLink,
+    loginPath,
+  ]);
 
   return (
-    <AuthContext.Provider 
-      value={{ 
-        AccessToken: accessToken, 
-        setAccessToken: (token: string | null) => {
-          handleSetToken(token, token ? user : null);
-        }, 
-        User: user, 
-        setUser: (u: any) => setUser(u), 
-        IsLoading: isLoading,
-        checkAuth,
-        logout,
-        login,
-        deviceLogin,
-        forgetDevice,
-        register,
-        emergencyLogin,
-        changePassword,
-        fetch: customFetch,
-        loginWithGoogle,
-        loginWithGitHub,
-        loginWithFacebook,
-        loginWithApple,
-        forgotPassword,
-        verifyResetCode,
-        resetPassword,
-        setupMfa,
-        verifyMfa,
-        updateProfile,
-        unlinkAccount,
-        confirmLink,
-        loginPath
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

@@ -135,3 +135,62 @@ describe('AuthProvider deviceLogin/forgetDevice', () => {
     expect(lastCall[0]).toBe('/auth/device/forget');
   });
 });
+
+describe('AuthProvider context value memoization', () => {
+  const config: AuthConfig = {
+    authUrl: '/auth',
+    apiUrl: '/api',
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    global.fetch = vi.fn();
+  });
+
+  // Regression test for: AuthContext.Provider's value used to be a bare
+  // inline object rebuilt (with fresh function closures) on every render,
+  // forcing every consumer to work around unstable `fetch`/`login`/etc.
+  // references themselves. See AuthContext.tsx useMemo/useCallback wrapping.
+  it('keeps context value function references stable across an unrelated re-render', async () => {
+    (global.fetch as any).mockResolvedValue({
+      ok: false,
+      status: 401,
+      text: async () => '',
+    });
+
+    let ctx: any;
+    const Capture = () => { ctx = useContext(AuthContext); return null; };
+
+    const { rerender } = render(
+      <AuthProvider {...config}>
+        <Capture />
+      </AuthProvider>
+    );
+
+    await waitFor(() => expect(ctx?.IsLoading).toBe(false));
+
+    const before = {
+      fetch: ctx.fetch,
+      login: ctx.login,
+      logout: ctx.logout,
+      checkAuth: ctx.checkAuth,
+      setUser: ctx.setUser,
+      setAccessToken: ctx.setAccessToken,
+    };
+
+    // Re-render the same AuthProvider instance with nothing about auth
+    // state changed — simulates an unrelated parent/sibling re-render.
+    rerender(
+      <AuthProvider {...config}>
+        <Capture />
+      </AuthProvider>
+    );
+
+    expect(ctx.fetch).toBe(before.fetch);
+    expect(ctx.login).toBe(before.login);
+    expect(ctx.logout).toBe(before.logout);
+    expect(ctx.checkAuth).toBe(before.checkAuth);
+    expect(ctx.setUser).toBe(before.setUser);
+    expect(ctx.setAccessToken).toBe(before.setAccessToken);
+  });
+});
