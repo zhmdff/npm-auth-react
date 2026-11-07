@@ -158,7 +158,15 @@ export class ApiError extends Error {
 
 async function parseApiError(res: Response): Promise<Error> {
   if (res.status >= 500) {
-    return new ApiError("An unexpected error occurred. Please try again.", res.status);
+    // Keep the user-facing message generic, but attach the (capped) server body as `data`
+    // so error reporters can log what the server actually answered. Never shown to users.
+    let raw: string | undefined;
+    try {
+      raw = (await res.text()).slice(0, 2000);
+    } catch {
+      raw = undefined;
+    }
+    return new ApiError("An unexpected error occurred. Please try again.", res.status, raw || undefined);
   }
 
   const errorText = await res.text();
