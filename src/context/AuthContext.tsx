@@ -30,6 +30,7 @@ export const AuthContext = createContext<AuthContextType<any>>({
   loginPath: "/login",
   setupMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.setupMfa not implemented" }),
   enableMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.enableMfa not implemented" }),
+  disableMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.disableMfa not implemented" }),
   verifyMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.verifyMfa not implemented" }),
   updateProfile: async () => ({ Success: false, ErrorMessage: "AuthContext.updateProfile not implemented" }),
   unlinkAccount: async () => ({ Success: false, ErrorMessage: "AuthContext.unlinkAccount not implemented" }),
@@ -357,9 +358,9 @@ export const AuthProvider = <TUser extends User = User>({
     }
   }, [accessToken, authUrl, endpoints?.setupMfa, handleSetToken]);
 
-  const enableMfa = useCallback(async (code: string): Promise<AuthResult<TUser>> => {
+  const switchMfa = useCallback(async (endpoint: string, code: string, turnOn: boolean): Promise<AuthResult<TUser>> => {
     try {
-      const data = await apiFetch<AuthResult<TUser>>(endpoints?.enableMfa || "/mfa/enable", {
+      const data = await apiFetch<AuthResult<TUser>>(endpoint, {
         method: "POST",
         body: { Code: code },
         authUrl,
@@ -370,14 +371,17 @@ export const AuthProvider = <TUser extends User = User>({
         },
       });
       if (data.Success) {
-        setUserState((current) => current && { ...current, TwoFactorEnabled: true });
+        setUserState((current) => current && { ...current, TwoFactorEnabled: turnOn });
       }
       return data;
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to turn on MFA";
+      const message = err instanceof Error ? err.message : `Failed to turn ${turnOn ? "on" : "off"} MFA`;
       return { Success: false, ErrorMessage: message };
     }
-  }, [accessToken, authUrl, endpoints?.enableMfa, handleSetToken]);
+  }, [accessToken, authUrl, handleSetToken]);
+
+  const enableMfa = useCallback((code: string) => switchMfa(endpoints?.enableMfa || "/mfa/enable", code, true), [switchMfa, endpoints?.enableMfa]);
+  const disableMfa = useCallback((code: string) => switchMfa(endpoints?.disableMfa || "/mfa/disable", code, false), [switchMfa, endpoints?.disableMfa]);
 
   const updateProfile = useCallback(async (request: UpdateProfileRequest): Promise<AuthResult<TUser>> => {
     try {
@@ -491,6 +495,7 @@ export const AuthProvider = <TUser extends User = User>({
     resetPassword,
     setupMfa,
     enableMfa,
+    disableMfa,
     verifyMfa,
     updateProfile,
     unlinkAccount,
@@ -520,6 +525,7 @@ export const AuthProvider = <TUser extends User = User>({
     resetPassword,
     setupMfa,
     enableMfa,
+    disableMfa,
     verifyMfa,
     updateProfile,
     unlinkAccount,

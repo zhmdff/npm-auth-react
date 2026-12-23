@@ -27,6 +27,13 @@ export const useAdmin = () => {
     });
   };
 
+  /** For a user who lost their phone. Check who is asking first, because the password is then enough to log in. */
+  const disableUserMfa = (UserId: string) => {
+    return fetch<void>(`/admin/users/${UserId}/mfa`, {
+      method: "DELETE"
+    });
+  };
+
   const updateUserRoles = (UserId: string, RoleId: string, Action: "Assign" | "Remove") => {
     const request: UserRolesRequest = { RoleId, Action };
     return fetch<void>(`/admin/users/${UserId}/roles`, {
@@ -96,6 +103,7 @@ export const useAdmin = () => {
     getUsers,
     setUserStatus,
     deleteUser,
+    disableUserMfa,
     updateUserRoles,
     getRoles,
     createRole,

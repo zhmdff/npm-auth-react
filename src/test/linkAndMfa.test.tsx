@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { useContext } from 'react';
 import { AuthProvider, AuthContext } from '../context/AuthContext';
 import { ConfirmSocialLink } from '../components/ConfirmSocialLink';
+import { useAdmin } from '../hooks/useAdmin';
 import { takeCallbackTokens } from '../lib/utils';
 
 const answer = (body: unknown, status = 200) => ({
@@ -110,6 +111,24 @@ describe('MFA', () => {
     await ctx.enableMfa('123456');
     expect(lastRequest()).toMatchObject({ url: '/auth/mfa/enable', body: { Code: '123456' }, auth: 'Bearer at' });
     await waitFor(() => expect(ctx.User?.TwoFactorEnabled).toBe(true));
+  });
+
+  it('disableMfa sends the code and updates the user', async () => {
+    await renderWith({ ...session, User: { Id: '1', TwoFactorEnabled: true } }, { Success: true });
+
+    await ctx.disableMfa('123456');
+    expect(lastRequest()).toMatchObject({ url: '/auth/mfa/disable', body: { Code: '123456' }, auth: 'Bearer at' });
+    await waitFor(() => expect(ctx.User?.TwoFactorEnabled).toBe(false));
+  });
+
+  it('disableUserMfa calls the admin route', async () => {
+    let admin: any;
+    const Admin = () => { admin = useAdmin(); return null; };
+    await renderWith(session, { Success: true }, <Admin />);
+
+    await admin.disableUserMfa('u1');
+    expect(lastRequest()).toMatchObject({ url: '/api/admin/users/u1/mfa', auth: 'Bearer at' });
+    expect((global.fetch as any).mock.calls.at(-1)[1].method).toBe('DELETE');
   });
 
   it('enableMfa reports a wrong code and leaves 2FA off', async () => {

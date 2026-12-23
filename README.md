@@ -68,6 +68,7 @@ The `AuthProvider` accepts an `AuthConfig` object:
 | `fetch<T>(url, opt)` | Authenticated fetch with auto-refresh and interceptors. |
 | `setupMfa()` | Starts TOTP setup (returns QR code URI). |
 | `enableMfa(code)` | Turns 2FA on with a code from the scanned QR code. |
+| `disableMfa(code)` | Turns 2FA off with a current code. |
 | `verifyMfa(request)` | Finishes a login that returned `RequiresTwoFactor`, with `{ MfaToken, Code }`. |
 | `confirmLink(request)` | Links a social account to an existing one, with `{ LinkToken, Password }`. |
 | `updateProfile(request)`| Updates current user's metadata. |
@@ -78,6 +79,7 @@ The `AuthProvider` accepts an `AuthConfig` object:
 |:---|:---|
 | `getUsers(page, size)` | List users with search and pagination. |
 | `setUserStatus(id, active)`| Activate or deactivate a user account. |
+| `disableUserMfa(id)` | Turn off 2FA for a user who lost their phone. |
 | `updateUserRoles(id, rId)` | Assign or remove roles from a user. |
 | `getAuditLogs(filters)` | Retrieve advanced audit trail records. |
 | `createRole/Permission` | Administrative schema management. |
@@ -112,7 +114,8 @@ Release it together with Zhmdff.Auth 5.0.0. Version 3.x cannot link accounts or 
 
 - **`ConfirmSocialLink`** takes `linkToken` instead of `providerUserId`, and needs `onRequiresTwoFactor`. Before, `onSuccess` was also called for users who still had to enter a 2FA code.
 - **`confirmLink`** takes `{ LinkToken, Password }`.
-- **`verifyMfa`** takes `{ MfaToken, Code }` and only finishes a login. To turn 2FA on, call the new `enableMfa(code)`.
+- **`verifyMfa`** takes `{ MfaToken, Code }` and only finishes a login. To turn 2FA on, call the new `enableMfa(code)`, and `disableMfa(code)` to turn it off.
+- **`changePassword`** no longer sets a first password for users with only a social login. Send them through `forgotPassword`.
 - **`setupMfa`** now calls `authUrl` like the other methods, and returns `{ Success: false }` instead of throwing. Before, it called `apiUrl`. If you worked around that with `endpoints.setupMfa`, remove it.
 - **`SocialAccount`** has no `ProviderUserId` any more.
 

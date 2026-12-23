@@ -93,6 +93,8 @@ export type AuthContextType<TUser = User> = {
   setupMfa: () => Promise<TwoFactorSetupResult>;
   /** Turns 2FA on for the logged-in user, with a code from the app that scanned the setupMfa QR code. */
   enableMfa: (code: string) => Promise<AuthResult<TUser>>;
+  /** Turns 2FA off for the logged-in user, with a current code. */
+  disableMfa: (code: string) => Promise<AuthResult<TUser>>;
   verifyMfa: (request: MfaVerifyRequest) => Promise<AuthResult<TUser>>;
   updateProfile: (request: UpdateProfileRequest) => Promise<AuthResult<TUser>>;
   unlinkAccount: (provider: string) => Promise<AuthResult<TUser>>;
@@ -240,6 +242,7 @@ export interface AuthConfig {
     verifyMfa?: string;
     setupMfa?: string;
     enableMfa?: string;
+    disableMfa?: string;
     profile?: string;
     changePassword?: string;
     deviceLogin?: string;

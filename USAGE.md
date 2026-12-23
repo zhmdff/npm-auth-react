@@ -123,12 +123,14 @@ export function SocialCallback() {
 }
 ```
 
-### 4. Turning on 2FA
+### 4. Turning 2FA on and off
 ```tsx
-const { setupMfa, enableMfa } = useAuth();
+const { setupMfa, enableMfa, disableMfa } = useAuth();
 
 const setup = await setupMfa();          // show setup.QrCodeUri as a QR code
 const result = await enableMfa("123456"); // the code from the user's app
+
+await disableMfa("654321");              // turns it off, with a current code
 ```
 
 ---
