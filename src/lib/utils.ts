@@ -1,4 +1,4 @@
-import { User } from "../types";
+import { CallbackTokens, User } from "../types";
 
 /**
  * Sanitizes a return URL to prevent open redirect vulnerabilities.
@@ -29,6 +29,31 @@ export const sanitizeReturnUrl = (url: string | undefined): string => {
   }
 
   return sanitized || "/";
+};
+
+/**
+ * Reads the tokens a social login left after `#` in the address, and removes them from the address bar.
+ * Returns null when there are none, so also on a second call. Call it in an effect on the page
+ * that you pass as returnUrl.
+ */
+export const takeCallbackTokens = (): CallbackTokens | null => {
+  if (typeof window === "undefined") return null;
+
+  const { hash, pathname, search } = window.location;
+  const values = new URLSearchParams(hash.slice(1));
+  const linkToken = values.get("link_token");
+  const mfaToken = values.get("mfa_token");
+  if (!linkToken && !mfaToken) return null;
+
+  // Keep the state, because routers store their own data there.
+  window.history.replaceState(window.history.state, "", pathname + search);
+
+  if (mfaToken) return { MfaToken: mfaToken };
+  return {
+    LinkToken: linkToken!,
+    Email: values.get("email") ?? undefined,
+    Provider: new URLSearchParams(search).get("provider") ?? undefined,
+  };
 };
 
 /**

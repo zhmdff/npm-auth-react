@@ -19,7 +19,6 @@ export interface User {
 
 export interface SocialAccount {
   Provider: string;
-  ProviderUserId: string;
   Email?: string;
   LinkedAt: string;
 }
@@ -27,7 +26,11 @@ export interface SocialAccount {
 export interface AuthResult<TUser = User> {
   Success: boolean;
   RequiresTwoFactor?: boolean;
+  /** Set with RequiresTwoFactor. Send it to verifyMfa together with the code. */
+  MfaToken?: string;
   LinkRequired?: boolean;
+  /** Set with LinkRequired. Send it to confirmLink together with the password. */
+  LinkToken?: string;
   Email?: string;
   AccessToken?: string;
   RefreshToken?: string;
@@ -88,6 +91,8 @@ export type AuthContextType<TUser = User> = {
   verifyResetCode: (request: VerifyResetCodeRequest) => Promise<AuthResult<TUser>>;
   resetPassword: (request: ResetPasswordRequest) => Promise<AuthResult<TUser>>;
   setupMfa: () => Promise<TwoFactorSetupResult>;
+  /** Turns 2FA on for the logged-in user, with a code from the app that scanned the setupMfa QR code. */
+  enableMfa: (code: string) => Promise<AuthResult<TUser>>;
   verifyMfa: (request: MfaVerifyRequest) => Promise<AuthResult<TUser>>;
   updateProfile: (request: UpdateProfileRequest) => Promise<AuthResult<TUser>>;
   unlinkAccount: (provider: string) => Promise<AuthResult<TUser>>;
@@ -196,15 +201,22 @@ export interface ResetPasswordRequest {
 }
 
 export interface MfaVerifyRequest {
-  UserId: string;
+  MfaToken: string;
   Code: string;
 }
 
 export interface ConfirmLinkRequest {
-  Email: string;
+  LinkToken: string;
   Password: string;
-  Provider: string;
-  ProviderUserId: string;
+}
+
+/** What the server put after `#` when a social login needs one more step. */
+export interface CallbackTokens {
+  LinkToken?: string;
+  /** The email that already has an account. */
+  Email?: string;
+  Provider?: string;
+  MfaToken?: string;
 }
 
 export interface AuthConfig {
@@ -227,6 +239,7 @@ export interface AuthConfig {
     resetPassword?: string;
     verifyMfa?: string;
     setupMfa?: string;
+    enableMfa?: string;
     profile?: string;
     changePassword?: string;
     deviceLogin?: string;

@@ -1,6 +1,6 @@
 # ⚛️ @zhmdff/auth-react — Master Documentation
 
-**Version:** `3.5.1` | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
+**Version:** `4.0.0` (needs Zhmdff.Auth 5.0.0) | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
 
 The official React/Next.js client library for the `Zhmdff.Auth` ecosystem. Provides seamless state management, automatic token rotation, and ready-to-use UI components.
 
@@ -61,13 +61,15 @@ The `AuthProvider` accepts an `AuthConfig` object:
 ### `useAuth<TUser>()`
 | Method | Summary |
 |:---|:---|
-| `login(request)` | Standard login. Returns `RequiresTwoFactor` if MFA enabled. |
+| `login(request)` | Standard login. Returns `RequiresTwoFactor` and an `MfaToken` if MFA enabled. |
 | `register(request)` | Registers a new user. |
 | `logout()` | Revokes session and clears local state. |
 | `checkAuth()` | Manually trigger a session verification/refresh. |
 | `fetch<T>(url, opt)` | Authenticated fetch with auto-refresh and interceptors. |
-| `setupMfa()` | Initiates TOTP setup (returns QR code URI). |
-| `verifyMfa(request)` | Verifies a 2FA code to complete login/setup. |
+| `setupMfa()` | Starts TOTP setup (returns QR code URI). |
+| `enableMfa(code)` | Turns 2FA on with a code from the scanned QR code. |
+| `verifyMfa(request)` | Finishes a login that returned `RequiresTwoFactor`, with `{ MfaToken, Code }`. |
+| `confirmLink(request)` | Links a social account to an existing one, with `{ LinkToken, Password }`. |
 | `updateProfile(request)`| Updates current user's metadata. |
 | `loginWith[Provider]()` | Redirects to Social OAuth flow. |
 
@@ -98,6 +100,21 @@ Ready-to-use buttons that handle the redirect logic.
 - `GitHubLoginButton`
 - `FacebookLoginButton`
 - `AppleLoginButton`
+
+### After a social login
+When the email already has an account, or the user has 2FA, the server sends the browser back with a token after `#`. `takeCallbackTokens()` reads it and removes it from the address bar. See [USAGE.md](./USAGE.md#3-social-login-that-needs-one-more-step).
+
+---
+
+## ⬆️ Upgrading to 4.0.0
+
+Release it together with Zhmdff.Auth 5.0.0. Version 3.x cannot link accounts or finish 2FA with the new server.
+
+- **`ConfirmSocialLink`** takes `linkToken` instead of `providerUserId`, and needs `onRequiresTwoFactor`. Before, `onSuccess` was also called for users who still had to enter a 2FA code.
+- **`confirmLink`** takes `{ LinkToken, Password }`.
+- **`verifyMfa`** takes `{ MfaToken, Code }` and only finishes a login. To turn 2FA on, call the new `enableMfa(code)`.
+- **`setupMfa`** now calls `authUrl` like the other methods, and returns `{ Success: false }` instead of throwing. Before, it called `apiUrl`. If you worked around that with `endpoints.setupMfa`, remove it.
+- **`SocialAccount`** has no `ProviderUserId` any more.
 
 ---
 

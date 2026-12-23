@@ -49,24 +49,22 @@ import { useAuth } from "@zhmdff/auth-react";
 
 export function LoginForm() {
   const { login, verifyMfa } = useAuth();
-  const [requiresMfa, setRequiresMfa] = useState(false);
-  const [tempUserId, setTempUserId] = useState<string | null>(null);
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
 
   const handleSubmit = async (data) => {
     const res = await login({ Identifier: data.email, Password: data.password });
     
     if (res.Success) {
       if (res.RequiresTwoFactor) {
-        setRequiresMfa(true);
-        setTempUserId(res.User?.Id);
+        setMfaToken(res.MfaToken);
       } else {
         // Redirect to home
       }
     }
   };
 
-  if (requiresMfa) {
-    return <MfaInput onVerify={(code) => verifyMfa({ UserId: tempUserId, Code: code })} />;
+  if (mfaToken) {
+    return <MfaInput onVerify={(code) => verifyMfa({ MfaToken: mfaToken, Code: code })} />;
   }
 
   return <form onSubmit={handleSubmit}>...</form>;
@@ -87,6 +85,50 @@ export function SocialGrid() {
     </div>
   );
 }
+```
+
+### 3. Social login that needs one more step
+The server sends the browser back to `returnUrl` with a token after `#` when the email already has an account, or when the user has 2FA.
+
+```tsx
+import { useAuth, takeCallbackTokens, ConfirmSocialLink, type CallbackTokens } from "@zhmdff/auth-react";
+
+export function SocialCallback() {
+  const { verifyMfa } = useAuth();
+  const [step, setStep] = useState<CallbackTokens | null>(null);
+
+  // In an effect, because the server cannot see the part after #.
+  useEffect(() => {
+    const tokens = takeCallbackTokens();
+    if (tokens) setStep(tokens);
+  }, []);
+
+  if (step?.MfaToken) {
+    return <MfaInput onVerify={(code) => verifyMfa({ MfaToken: step.MfaToken!, Code: code })} />;
+  }
+
+  if (step?.LinkToken) {
+    return (
+      <ConfirmSocialLink
+        provider={step.Provider ?? ""}
+        email={step.Email ?? ""}
+        linkToken={step.LinkToken}
+        onRequiresTwoFactor={(mfaToken) => setStep({ MfaToken: mfaToken })}
+        onSuccess={() => { /* redirect to home */ }}
+      />
+    );
+  }
+
+  return null;
+}
+```
+
+### 4. Turning on 2FA
+```tsx
+const { setupMfa, enableMfa } = useAuth();
+
+const setup = await setupMfa();          // show setup.QrCodeUri as a QR code
+const result = await enableMfa("123456"); // the code from the user's app
 ```
 
 ---

@@ -29,6 +29,7 @@ export const AuthContext = createContext<AuthContextType<any>>({
   resetPassword: async () => ({ Success: false, ErrorMessage: "AuthContext.resetPassword not implemented" }),
   loginPath: "/login",
   setupMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.setupMfa not implemented" }),
+  enableMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.enableMfa not implemented" }),
   verifyMfa: async () => ({ Success: false, ErrorMessage: "AuthContext.verifyMfa not implemented" }),
   updateProfile: async () => ({ Success: false, ErrorMessage: "AuthContext.updateProfile not implemented" }),
   unlinkAccount: async () => ({ Success: false, ErrorMessage: "AuthContext.unlinkAccount not implemented" }),
@@ -340,8 +341,43 @@ export const AuthProvider = <TUser extends User = User>({
   }, [authUrl, endpoints?.resetPassword]);
 
   const setupMfa = useCallback(async (): Promise<TwoFactorSetupResult> => {
-    return customFetch<TwoFactorSetupResult>(endpoints?.setupMfa || "/mfa/setup", { method: "POST" });
-  }, [customFetch, endpoints?.setupMfa]);
+    try {
+      return await apiFetch<TwoFactorSetupResult>(endpoints?.setupMfa || "/mfa/setup", {
+        method: "POST",
+        authUrl,
+        apiUrl: authUrl,
+        token: accessToken,
+        onTokenRefresh: (newToken) => {
+          handleSetToken(newToken, userRef.current);
+        },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to set up MFA";
+      return { Success: false, ErrorMessage: message };
+    }
+  }, [accessToken, authUrl, endpoints?.setupMfa, handleSetToken]);
+
+  const enableMfa = useCallback(async (code: string): Promise<AuthResult<TUser>> => {
+    try {
+      const data = await apiFetch<AuthResult<TUser>>(endpoints?.enableMfa || "/mfa/enable", {
+        method: "POST",
+        body: { Code: code },
+        authUrl,
+        apiUrl: authUrl,
+        token: accessToken,
+        onTokenRefresh: (newToken) => {
+          handleSetToken(newToken, userRef.current);
+        },
+      });
+      if (data.Success) {
+        setUserState((current) => current && { ...current, TwoFactorEnabled: true });
+      }
+      return data;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to turn on MFA";
+      return { Success: false, ErrorMessage: message };
+    }
+  }, [accessToken, authUrl, endpoints?.enableMfa, handleSetToken]);
 
   const updateProfile = useCallback(async (request: UpdateProfileRequest): Promise<AuthResult<TUser>> => {
     try {
@@ -454,6 +490,7 @@ export const AuthProvider = <TUser extends User = User>({
     verifyResetCode,
     resetPassword,
     setupMfa,
+    enableMfa,
     verifyMfa,
     updateProfile,
     unlinkAccount,
@@ -482,6 +519,7 @@ export const AuthProvider = <TUser extends User = User>({
     verifyResetCode,
     resetPassword,
     setupMfa,
+    enableMfa,
     verifyMfa,
     updateProfile,
     unlinkAccount,

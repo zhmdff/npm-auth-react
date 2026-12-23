@@ -6,9 +6,12 @@ import { ConfirmLinkRequest } from "../types";
 
 export interface ConfirmSocialLinkProps {
   provider: string;
-  providerUserId: string;
+  /** From takeCallbackTokens or AuthResult.LinkToken. Works for 10 minutes. */
+  linkToken: string;
   email: string;
   onSuccess?: () => void;
+  /** The password was right, but the user has 2FA. Ask for the code and call verifyMfa. */
+  onRequiresTwoFactor: (mfaToken: string) => void;
   onCancel?: () => void;
   className?: string;
   title?: string;
@@ -17,9 +20,10 @@ export interface ConfirmSocialLinkProps {
 
 export const ConfirmSocialLink: React.FC<ConfirmSocialLinkProps> = ({
   provider,
-  providerUserId,
+  linkToken,
   email,
   onSuccess,
+  onRequiresTwoFactor,
   onCancel,
   className = "",
   title = "Confirm Account Link",
@@ -36,15 +40,15 @@ export const ConfirmSocialLink: React.FC<ConfirmSocialLinkProps> = ({
     setError(null);
 
     const request: ConfirmLinkRequest = {
-      Email: email,
+      LinkToken: linkToken,
       Password: password,
-      Provider: provider,
-      ProviderUserId: providerUserId,
     };
 
     try {
       const result = await confirmLink(request);
-      if (result.Success) {
+      if (result.RequiresTwoFactor && result.MfaToken) {
+        onRequiresTwoFactor(result.MfaToken);
+      } else if (result.Success) {
         if (onSuccess) onSuccess();
       } else {
         setError(result.ErrorMessage || "Failed to link account. Please check your password.");
