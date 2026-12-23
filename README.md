@@ -1,6 +1,6 @@
 # ⚛️ @zhmdff/auth-react — Master Documentation
 
-**Version:** `4.0.0` (needs Zhmdff.Auth 5.0.0) | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
+**Version:** `5.0.0` (needs Zhmdff.Auth 5.0.0) | **Target Runtime:** `React 18+` / `Next.js 13+` | **License:** MIT
 
 The official React/Next.js client library for the `Zhmdff.Auth` ecosystem. Provides seamless state management, automatic token rotation, and ready-to-use UI components.
 
@@ -108,7 +108,7 @@ When the email already has an account, or the user has 2FA, the server sends the
 
 ---
 
-## ⬆️ Upgrading to 4.0.0
+## ⬆️ Upgrading to 5.0.0
 
 Release it together with Zhmdff.Auth 5.0.0. Version 3.x cannot link accounts or finish 2FA with the new server.
 
