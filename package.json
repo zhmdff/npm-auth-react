@@ -2,6 +2,10 @@
   "name": "@zhmdff/auth-react",
   "version": "5.0.0",
   "description": "Plug and play authentication library for React/Next.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhmdff/npm-auth-react.git"
+  },
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
